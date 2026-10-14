@@ -65,6 +65,7 @@ namespace UltrakillSplitscreen
             {
                 return;
             }
+            SplitInput.End();
             PlayerContext.End();
             Owners.Clear();
             SplitView.EndFov();
@@ -182,11 +183,61 @@ namespace UltrakillSplitscreen
 
             ViewIsolation.Begin(this);
             SplitView.BeginFov(this);
-
-            // Stage 1: player 2 has no controls yet (the input split is stage 2).
-            p2.Input.InputSource.Disable();
+            SplitInput.Begin(this);
 
             Plugin.Log.LogInfo($"Split-screen started in {SceneHelper.CurrentScene}: {perPlayer.Count} per-player singletons ({string.Join(", ", perPlayer.Keys.Select(t => t.Name))})");
+        }
+
+        /// <summary>True once player 2 has been activated by a level-start trigger (or caught up with player 1).</summary>
+        public bool Player2EverActivated { get; private set; }
+
+        /// <summary>
+        /// Does for player 2 what a level-start trigger (PlayerActivator) does for "the" player: lets them move and
+        /// look, and, unless the trigger only activates movement, brings out the gun, fist and HUD.
+        /// </summary>
+        public void ActivatePlayer2(bool withWeaponsAndHud)
+        {
+            NewMovement nm = this.P2.Movement;
+            if (nm == null || nm.dead)
+            {
+                return;
+            }
+            int previous = PlayerContext.Enter(PlayerContext.P2);
+            try
+            {
+                if (!nm.activated)
+                {
+                    nm.activated = true;
+                    nm.cc.activated = true;
+                    nm.cc.enabled = true;
+                }
+                if (withWeaponsAndHud)
+                {
+                    MonoSingleton<GunControl>.Instance.YesWeapon();
+                    PlayerActivatorRelay relay = MonoSingleton<PlayerActivatorRelay>.Instance;
+                    relay.ResetIndex();
+                    relay.Activate();
+                }
+                MonoSingleton<FistControl>.Instance.YesFist();
+            }
+            finally
+            {
+                PlayerContext.Exit(previous);
+            }
+            this.Player2EverActivated = true;
+        }
+
+        /// <summary>
+        /// Some levels activate the player some other way than a PlayerActivator; when player 1 is active and
+        /// player 2 never was, bring player 2 along once.
+        /// </summary>
+        public void CatchUpActivation()
+        {
+            if (!this.Player2EverActivated && this.P1.Movement != null && this.P1.Movement.activated)
+            {
+                this.ActivatePlayer2(!this.P1.Root.GetComponentInChildren<GunControl>(true).noWeapons);
+                Plugin.Log.LogInfo("Player 2 activated to match player 1");
+            }
         }
 
         private T AddHelper<T>(GameObject holder, string name) where T : MonoBehaviour

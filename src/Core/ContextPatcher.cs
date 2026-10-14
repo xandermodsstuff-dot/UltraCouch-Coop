@@ -38,6 +38,37 @@ namespace UltrakillSplitscreen
 
         public static int MethodCount => PatchedMethods.Count;
 
+        public static bool IsPatched(Type type)
+        {
+            return PatchedTypes.Contains(type);
+        }
+
+        /// <summary>
+        /// Safety net, run every second or so: wraps component types that appeared under a player since the last
+        /// look, and logs them. A type found here may already have run its Start unwrapped, so each one logged
+        /// needs a hook like <see cref="RigSpawnPatches"/> where it's created.
+        /// </summary>
+        public static void SweepLateTypes(GameObject root)
+        {
+            if (root == null)
+            {
+                return;
+            }
+            HashSet<Type> late = new HashSet<Type>();
+            foreach (MonoBehaviour behaviour in root.GetComponentsInChildren<MonoBehaviour>(true))
+            {
+                if (behaviour != null && behaviour.GetType().Assembly == GameAssembly && !PatchedTypes.Contains(behaviour.GetType()))
+                {
+                    late.Add(behaviour.GetType());
+                }
+            }
+            if (late.Count > 0)
+            {
+                Plugin.Log.LogWarning($"Context patcher: wrapping late types under {root.name}: {string.Join(", ", late.Select(t => t.Name))}");
+                PatchTypes(late);
+            }
+        }
+
         /// <summary>
         /// Wraps every game component type found under <paramref name="roots"/> (including inactive objects).
         /// Types already wrapped are skipped, so this is cheap to call again when new objects appear.

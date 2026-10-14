@@ -96,6 +96,11 @@ namespace UltrakillSplitscreen
             }
             SplitView.Apply(session);
             ViewIsolation.Tick(session);
+            session.CatchUpActivation();
+            if (Time.frameCount % 120 == 0)
+            {
+                ContextPatcher.SweepLateTypes(session.P2.Root);
+            }
         }
     }
 }
