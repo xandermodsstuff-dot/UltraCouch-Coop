@@ -1,0 +1,323 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Reflection;
+using HarmonyLib;
+using UnityEngine;
+using UnityEngine.SceneManagement;
+
+namespace UltrakillSplitscreen
+{
+    /// <summary>One player's objects: the V1 tree and the per-player helpers that live outside it.</summary>
+    internal sealed class PlayerRig
+    {
+        public int Slot;
+        public GameObject Root;
+        public NewMovement Movement;
+        public CameraController CameraController;
+        public Camera MainCamera;
+        public Camera HudCamera;
+        public Camera VirtualCamera;
+        public InputManager Input;
+        public PlayerTracker Tracker;
+        public PostProcessV2_Handler Renderer;
+    }
+
+    /// <summary>
+    /// A two-player level. Created when a level loads (before anything in it has had its first frame): clones
+    /// player 1's V1 into player 2, gives player 2 its own input manager, player tracker and renderer, and turns
+    /// on the "current player" switch.
+    /// </summary>
+    internal sealed class SplitSession
+    {
+        /// <summary>
+        /// Level-wide singletons that happen to sit inside the player's tree. Player 2's copies are removed, so
+        /// there's still exactly one of each and it stays player 1's.
+        /// </summary>
+        private static readonly HashSet<Type> SharedSingletonsInRig = new HashSet<Type>
+        {
+            typeof(CheatsController),
+            typeof(FinalRank),
+            typeof(ChallengeManager),
+            typeof(WorkshopMapEndRating),
+        };
+
+        public static SplitSession Current { get; private set; }
+
+        public readonly PlayerRig[] Rigs = new PlayerRig[2];
+        private readonly List<GameObject> ownedObjects = new List<GameObject>();
+
+        public PlayerRig P1 => this.Rigs[PlayerContext.P1];
+        public PlayerRig P2 => this.Rigs[PlayerContext.P2];
+
+        public static SplitSession Start(NewMovement p1Movement)
+        {
+            End();
+            SplitSession session = new SplitSession();
+            session.Create(p1Movement);
+            Current = session;
+            return session;
+        }
+
+        public static void End()
+        {
+            if (Current == null)
+            {
+                return;
+            }
+            PlayerContext.End();
+            Owners.Clear();
+            SplitView.EndFov();
+            SplitView.Reset(Current.P1);
+            foreach (GameObject go in Current.ownedObjects)
+            {
+                if (go != null)
+                {
+                    UnityEngine.Object.Destroy(go);
+                }
+            }
+            Current = null;
+        }
+
+        private void Create(NewMovement p1Movement)
+        {
+            GameObject p1Root = p1Movement.gameObject;
+            Scene scene = p1Root.scene;
+
+            // Anything instantiated under an inactive parent stays asleep (no Awake) until we choose.
+            GameObject holder = new GameObject("Splitscreen Player 2 (setup)");
+            SceneManager.MoveGameObjectToScene(holder, scene);
+            holder.SetActive(false);
+
+            GameObject p2Root = UnityEngine.Object.Instantiate(p1Root, holder.transform);
+            p2Root.name = "Player 2";
+            p2Root.transform.SetPositionAndRotation(SpawnBeside(p1Root.transform), p1Root.transform.rotation);
+
+            // Some of these hide their own object when they start (the results panel does), so without them their
+            // object would stay visible: switch it off too, unless it's V1 itself.
+            foreach (MonoSingleton shared in p2Root.GetComponentsInChildren<MonoSingleton>(true).Where(s => SharedSingletonsInRig.Contains(s.GetType())))
+            {
+                if (shared.gameObject != p2Root)
+                {
+                    shared.gameObject.SetActive(false);
+                }
+                UnityEngine.Object.DestroyImmediate(shared);
+            }
+
+            PlayerRig p1 = Describe(PlayerContext.P1, p1Root);
+            PlayerRig p2 = Describe(PlayerContext.P2, p2Root);
+            p1.Input = MonoSingleton<InputManager>.Instance;
+            p1.Tracker = MonoSingleton<PlayerTracker>.Instance;
+            p1.Renderer = MonoSingleton<PostProcessV2_Handler>.Instance;
+
+            // One pair of ears (PLAN.md 3.13), and Camera.main stays player 1's.
+            foreach (AudioListener listener in p2Root.GetComponentsInChildren<AudioListener>(true))
+            {
+                listener.enabled = false;
+            }
+            p2.MainCamera.tag = "Untagged";
+            p2.CameraController.cam = p2.MainCamera;
+
+            p2.Input = this.AddHelper<InputManager>(holder, "Player 2 Input");
+            p2.Tracker = this.AddHelper<PlayerTracker>(holder, "Player 2 Tracker");
+            CopyTrackerSettings(p1.Tracker, p2.Tracker);
+            p2.Renderer = this.AddHelper<PostProcessV2_Handler>(holder, "Player 2 Renderer");
+            CopyRendererSettings(p1.Renderer, p2.Renderer, p2);
+
+            Owners.Mark(p1Root, PlayerContext.P1);
+            Owners.Mark(p2Root, PlayerContext.P2);
+            this.Rigs[0] = p1;
+            this.Rigs[1] = p2;
+
+            // Which singletons switch: every one found in player 1's tree (minus the level-wide ones), plus the helpers.
+            Dictionary<Type, MonoSingleton[]> perPlayer = new Dictionary<Type, MonoSingleton[]>();
+            foreach (MonoSingleton s1 in p1Root.GetComponentsInChildren<MonoSingleton>(true))
+            {
+                Type type = s1.GetType();
+                if (SharedSingletonsInRig.Contains(type) || perPlayer.ContainsKey(type))
+                {
+                    continue;
+                }
+                MonoSingleton s2 = (MonoSingleton)p2Root.GetComponentInChildren(type, true);
+                if (s2 == null)
+                {
+                    Plugin.Log.LogWarning($"Player 2 has no {type.Name}; it stays shared");
+                    continue;
+                }
+                perPlayer[type] = new[] { s1, s2 };
+            }
+            perPlayer[typeof(InputManager)] = new MonoSingleton[] { p1.Input, p2.Input };
+            perPlayer[typeof(PlayerTracker)] = new MonoSingleton[] { p1.Tracker, p2.Tracker };
+            perPlayer[typeof(PostProcessV2_Handler)] = new MonoSingleton[] { p1.Renderer, p2.Renderer };
+
+            ContextPatcher.PatchTypesUnder(p1Root, p2Root, holder);
+            ContextPatcher.PatchTypes(perPlayer.Keys);
+
+            Dictionary<Type, MonoSingleton> before = SnapshotSingletons();
+            PlayerContext.Begin(perPlayer);
+
+            // Wake player 2 up as player 2: its Awake/OnEnable run right here, with player 2 current. The helpers go
+            // first, because V1's OnEnable subscribes to its input manager's controls.
+            int previous = PlayerContext.Enter(PlayerContext.P2);
+            try
+            {
+                foreach (Component helper in new Component[] { p2.Input, p2.Tracker, p2.Renderer })
+                {
+                    Owners.Mark(helper.gameObject, PlayerContext.P2);
+                    helper.transform.SetParent(null, false);
+                    this.ownedObjects.Add(helper.gameObject);
+                }
+                p2Root.transform.SetParent(null, true);
+            }
+            finally
+            {
+                PlayerContext.Exit(previous);
+            }
+            this.ownedObjects.Add(p2Root);
+            UnityEngine.Object.Destroy(holder);
+
+            RestoreHijackedSingletons(before, p2Root);
+            Physics.IgnoreCollision(p1Movement.GetComponent<Collider>(), p2.Movement.GetComponent<Collider>(), true);
+            IgnoreCollisionsBetween(p1Root, p2Root);
+
+            ViewIsolation.Begin(this);
+            SplitView.BeginFov(this);
+
+            // Stage 1: player 2 has no controls yet (the input split is stage 2).
+            p2.Input.InputSource.Disable();
+
+            Plugin.Log.LogInfo($"Split-screen started in {SceneHelper.CurrentScene}: {perPlayer.Count} per-player singletons ({string.Join(", ", perPlayer.Keys.Select(t => t.Name))})");
+        }
+
+        private T AddHelper<T>(GameObject holder, string name) where T : MonoBehaviour
+        {
+            GameObject go = new GameObject(name);
+            go.transform.SetParent(holder.transform, false);
+            return go.AddComponent<T>();
+        }
+
+        private static PlayerRig Describe(int slot, GameObject root)
+        {
+            PlayerRig rig = new PlayerRig
+            {
+                Slot = slot,
+                Root = root,
+                Movement = root.GetComponent<NewMovement>(),
+                CameraController = root.GetComponentInChildren<CameraController>(true),
+            };
+            rig.MainCamera = rig.CameraController.GetComponent<Camera>();
+            rig.HudCamera = rig.MainCamera.transform.Find("HUD Camera").GetComponent<Camera>();
+            rig.VirtualCamera = rig.MainCamera.transform.Find("Virtual Camera").GetComponent<Camera>();
+            return rig;
+        }
+
+        /// <summary>A spot 1.5 m to the side of player 1 that isn't inside a wall; player 1's own spot if none is free.</summary>
+        private static Vector3 SpawnBeside(Transform p1)
+        {
+            Vector3 origin = p1.position;
+            foreach (Vector3 direction in new[] { p1.right, -p1.right, -p1.forward, p1.forward })
+            {
+                if (!Physics.SphereCast(origin, 0.5f, direction, out _, 1.5f, LayerMaskDefaults.Get(LMD.Environment), QueryTriggerInteraction.Ignore))
+                {
+                    return origin + direction * 1.5f;
+                }
+            }
+            return origin;
+        }
+
+        private static void CopyTrackerSettings(PlayerTracker from, PlayerTracker to)
+        {
+            to.playerType = PlayerType.FPS;
+            to.cameraType = from.cameraType;
+            to.platformerPlayerPrefab = null;
+            to.platformerFailSafes = new GameObject[0];
+            // The level start (OnLevelStart, platformer switch) belongs to player 1's tracker; player 2's must never repeat it.
+            to.levelStarted = true;
+        }
+
+        /// <summary>
+        /// Gives player 2's renderer player 1's settings (shaders, textures, materials) but its own screen material,
+        /// cameras and render textures.
+        /// </summary>
+        private static void CopyRendererSettings(PostProcessV2_Handler from, PostProcessV2_Handler to, PlayerRig rig)
+        {
+            foreach (FieldInfo field in typeof(PostProcessV2_Handler).GetFields(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly))
+            {
+                bool serialized = field.IsPublic || field.IsDefined(typeof(SerializeField), false);
+                if (!serialized || field.IsNotSerialized || typeof(Delegate).IsAssignableFrom(field.FieldType))
+                {
+                    continue;
+                }
+                if (typeof(Texture).IsAssignableFrom(field.FieldType) && typeof(RenderTexture).IsAssignableFrom(field.FieldType))
+                {
+                    continue;
+                }
+                field.SetValue(to, field.GetValue(from));
+            }
+            to.postProcessV2_VSRM = new Material(from.postProcessV2_VSRM) { name = from.postProcessV2_VSRM.name + " (Player 2)" };
+            to.buffers = new RenderBuffer[3];
+            to.mainTex = to.reusableBufferA = to.reusableBufferB = to.depthBuffer = to.viewNormal = to.portalMask = null;
+            to.mainCam = rig.MainCamera;
+            to.hudCam = rig.HudCamera;
+            to.virtualCam = rig.VirtualCamera;
+            to.onReinitialize = null;
+
+            // The Virtual Camera only draws the "Virtual Screen" layer: its own quad, which shows the finished picture.
+            // Both players' quads are on that layer, so when the players stand in the same spot each Virtual Camera
+            // would also see the other's quad. Player 2's camera and quad move 10 km out of the world instead.
+            rig.VirtualCamera.transform.localPosition += new Vector3(0f, 10000f, 0f);
+
+            // Player 2's screen quad draws player 2's picture.
+            MeshRenderer quad = rig.VirtualCamera.GetComponentInChildren<MeshRenderer>(true);
+            if (quad != null)
+            {
+                quad.sharedMaterial = to.postProcessV2_VSRM;
+            }
+            else
+            {
+                Plugin.Log.LogError("Player 2's Virtual Camera has no screen quad");
+            }
+        }
+
+        private static Dictionary<Type, MonoSingleton> SnapshotSingletons()
+        {
+            Dictionary<Type, MonoSingleton> table = Traverse.Create(typeof(MonoSingleton)).Field("s_Instances").GetValue<Dictionary<Type, MonoSingleton>>();
+            return new Dictionary<Type, MonoSingleton>(table);
+        }
+
+        /// <summary>
+        /// Waking player 2 makes its components "the" instance of their type. The switch puts per-player types back;
+        /// this puts back any other type player 2 took over, and logs it (it means a shared singleton was missed).
+        /// </summary>
+        private static void RestoreHijackedSingletons(Dictionary<Type, MonoSingleton> before, GameObject p2Root)
+        {
+            HashSet<Type> switched = new HashSet<Type>(PlayerContext.SwitchedTypes);
+            Dictionary<Type, MonoSingleton> now = SnapshotSingletons();
+            foreach (KeyValuePair<Type, MonoSingleton> pair in now)
+            {
+                if (switched.Contains(pair.Key) || pair.Value == null || !pair.Value.transform.IsChildOf(p2Root.transform))
+                {
+                    continue;
+                }
+                if (before.TryGetValue(pair.Key, out MonoSingleton old) && old != null)
+                {
+                    old.MakeCurrent();
+                    Plugin.Log.LogWarning($"Player 2's {pair.Key.Name} took over the level's; put player 1's back");
+                }
+            }
+        }
+
+        private static void IgnoreCollisionsBetween(GameObject a, GameObject b)
+        {
+            Collider[] collidersA = a.GetComponentsInChildren<Collider>(true).Where(c => !c.isTrigger).ToArray();
+            Collider[] collidersB = b.GetComponentsInChildren<Collider>(true).Where(c => !c.isTrigger).ToArray();
+            foreach (Collider ca in collidersA)
+            {
+                foreach (Collider cb in collidersB)
+                {
+                    Physics.IgnoreCollision(ca, cb, true);
+                }
+            }
+        }
+    }
+}

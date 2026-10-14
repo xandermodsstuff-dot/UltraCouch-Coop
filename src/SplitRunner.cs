@@ -1,0 +1,101 @@
+using UnityEngine;
+using UnityEngine.InputSystem;
+using UnityEngine.SceneManagement;
+
+namespace UltrakillSplitscreen
+{
+    /// <summary>
+    /// Lives for the whole session. Starts split-screen when a level loads (before the level's first frame) and
+    /// ends it when the level unloads; keeps the cameras on their halves every frame.
+    /// </summary>
+    [DefaultExecutionOrder(-32000)]
+    internal class SplitRunner : MonoBehaviour
+    {
+        public static bool IsSplit => SplitSession.Current != null;
+
+        private void OnEnable()
+        {
+            SceneManager.sceneLoaded += this.OnSceneLoaded;
+            SceneManager.sceneUnloaded += this.OnSceneUnloaded;
+        }
+
+        private void OnDisable()
+        {
+            SceneManager.sceneLoaded -= this.OnSceneLoaded;
+            SceneManager.sceneUnloaded -= this.OnSceneUnloaded;
+        }
+
+        private void OnSceneLoaded(Scene scene, LoadSceneMode mode)
+        {
+            Plugin.Log.LogInfo($"Scene loaded: {scene.name} ({mode}), current level: {SceneHelper.CurrentScene}");
+            if (IsSplit || !ShouldSplit())
+            {
+                return;
+            }
+            NewMovement player = MonoSingleton<NewMovement>.Instance;
+            if (player == null || player.gameObject.scene != scene)
+            {
+                return;
+            }
+            try
+            {
+                SplitSession.Start(player);
+            }
+            catch (System.Exception e)
+            {
+                Plugin.Log.LogError($"Couldn't start split-screen, the level continues single-player: {e}");
+                SplitSession.End();
+            }
+        }
+
+        private void OnSceneUnloaded(Scene scene)
+        {
+            SplitSession session = SplitSession.Current;
+            if (session != null && (session.P1.Root == null || session.P1.Root.scene == scene))
+            {
+                SplitSession.End();
+                Plugin.Log.LogInfo("Split-screen ended (level unloaded)");
+            }
+        }
+
+        private static bool ShouldSplit()
+        {
+            if (!ModConfig.Enabled.Value)
+            {
+                return false;
+            }
+            string level = SceneHelper.CurrentScene ?? "";
+            if (!level.StartsWith("Level ", System.StringComparison.Ordinal))
+            {
+                return false;
+            }
+            return Gamepad.all.Count > 0 || ModConfig.SplitWithoutController.Value;
+        }
+
+        private void Update()
+        {
+            // Every wrapped method switches back when it ends, so between frames player 1 must be current.
+            if (PlayerContext.Active && PlayerContext.Current != PlayerContext.P1)
+            {
+                Plugin.Log.LogWarning("Current player was left on player 2 between frames; switching back");
+                PlayerContext.Exit(PlayerContext.P1);
+            }
+        }
+
+        private void LateUpdate()
+        {
+            SplitSession session = SplitSession.Current;
+            if (session == null)
+            {
+                return;
+            }
+            if (session.P2.Root == null)
+            {
+                SplitSession.End();
+                return;
+            }
+            SplitView.Apply(session);
+            ViewIsolation.Tick(session);
+        }
+    }
+}

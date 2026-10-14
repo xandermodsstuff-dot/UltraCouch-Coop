@@ -1,0 +1,182 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Linq;
+using System.Reflection;
+using System.Runtime.CompilerServices;
+using HarmonyLib;
+using UnityEngine;
+
+namespace UltrakillSplitscreen
+{
+    /// <summary>
+    /// Wraps the methods Unity (or the engine's callbacks) call on game components, so each runs with its owner
+    /// as the current player: player 2's camera code sees player 2's camera, and so on. A wrapped method looks up
+    /// its component's owner, switches if needed, and switches back afterwards, even if the method throws.
+    /// Only the entry points need wrapping: anything they call inherits the current player.
+    /// </summary>
+    internal static class ContextPatcher
+    {
+        /// <summary>Methods Unity calls by name on MonoBehaviours.</summary>
+        private static readonly HashSet<string> UnityMessages = new HashSet<string>
+        {
+            "Awake", "Start", "OnEnable", "OnDisable", "OnDestroy", "Update", "LateUpdate", "FixedUpdate",
+            "OnTriggerEnter", "OnTriggerStay", "OnTriggerExit", "OnCollisionEnter", "OnCollisionStay", "OnCollisionExit",
+            "OnPreCull", "OnPreRender", "OnPostRender", "OnRenderImage", "OnWillRenderObject", "OnBecameVisible",
+            "OnBecameInvisible", "OnAnimatorMove", "OnAnimatorIK", "OnParticleCollision", "OnParticleSystemStopped",
+            "OnTransformParentChanged", "OnGUI",
+        };
+
+        private static readonly HashSet<Type> PatchedTypes = new HashSet<Type>();
+        private static readonly HashSet<MethodBase> PatchedMethods = new HashSet<MethodBase>();
+        private static readonly Dictionary<Type, FieldInfo> IteratorThis = new Dictionary<Type, FieldInfo>();
+        private static readonly Assembly GameAssembly = typeof(NewMovement).Assembly;
+
+        private static HarmonyMethod prefix;
+        private static HarmonyMethod iteratorPrefix;
+        private static HarmonyMethod finalizer;
+
+        public static int MethodCount => PatchedMethods.Count;
+
+        /// <summary>
+        /// Wraps every game component type found under <paramref name="roots"/> (including inactive objects).
+        /// Types already wrapped are skipped, so this is cheap to call again when new objects appear.
+        /// </summary>
+        public static void PatchTypesUnder(params GameObject[] roots)
+        {
+            HashSet<Type> types = new HashSet<Type>();
+            foreach (GameObject root in roots)
+            {
+                if (root == null)
+                {
+                    continue;
+                }
+                foreach (MonoBehaviour behaviour in root.GetComponentsInChildren<MonoBehaviour>(true))
+                {
+                    if (behaviour != null)
+                    {
+                        types.Add(behaviour.GetType());
+                    }
+                }
+            }
+            PatchTypes(types);
+        }
+
+        public static void PatchTypes(IEnumerable<Type> types)
+        {
+            prefix = prefix ?? new HarmonyMethod(typeof(ContextPatcher), nameof(Prefix));
+            iteratorPrefix = iteratorPrefix ?? new HarmonyMethod(typeof(ContextPatcher), nameof(IteratorPrefix));
+            finalizer = finalizer ?? new HarmonyMethod(typeof(ContextPatcher), nameof(Finalizer));
+
+            Stopwatch watch = Stopwatch.StartNew();
+            int before = PatchedMethods.Count;
+            int typeCount = 0;
+            foreach (Type type in types)
+            {
+                for (Type t = type; t != null && t.Assembly == GameAssembly && !t.IsGenericType; t = t.BaseType)
+                {
+                    if (!PatchedTypes.Add(t))
+                    {
+                        break;
+                    }
+                    typeCount++;
+                    PatchType(t);
+                }
+            }
+            if (typeCount > 0)
+            {
+                Plugin.Log.LogInfo($"Context patcher: {typeCount} types, {PatchedMethods.Count - before} methods wrapped in {watch.ElapsedMilliseconds} ms (total {PatchedMethods.Count})");
+            }
+        }
+
+        private static void PatchType(Type type)
+        {
+            const BindingFlags flags = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly;
+            foreach (MethodInfo method in type.GetMethods(flags))
+            {
+                if (ShouldWrap(method))
+                {
+                    Wrap(method, prefix);
+                }
+            }
+            // Coroutines run later from Unity's scheduler, outside the method that started them.
+            foreach (Type nested in type.GetNestedTypes(BindingFlags.NonPublic))
+            {
+                if (!typeof(System.Collections.IEnumerator).IsAssignableFrom(nested) || !nested.IsDefined(typeof(CompilerGeneratedAttribute), false))
+                {
+                    continue;
+                }
+                FieldInfo self = nested.GetField("<>4__this", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+                MethodInfo moveNext = nested.GetMethod("MoveNext", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+                if (self == null || moveNext == null)
+                {
+                    continue;
+                }
+                IteratorThis[nested] = self;
+                Wrap(moveNext, iteratorPrefix);
+            }
+        }
+
+        /// <summary>
+        /// Unity messages, plus methods Unity can call by name (Invoke, animation events, UnityEvents): instance
+        /// methods with at most one parameter. Property accessors and generic methods are left alone.
+        /// </summary>
+        private static bool ShouldWrap(MethodInfo method)
+        {
+            if (method.IsAbstract || method.IsGenericMethodDefinition || method.IsSpecialName || method.GetMethodBody() == null)
+            {
+                return false;
+            }
+            if (UnityMessages.Contains(method.Name))
+            {
+                return true;
+            }
+            if (method.Name.StartsWith("<", StringComparison.Ordinal))
+            {
+                return false;
+            }
+            ParameterInfo[] parameters = method.GetParameters();
+            return parameters.Length <= 1 && parameters.All(p => !p.ParameterType.IsByRef && !p.IsOut);
+        }
+
+        private static void Wrap(MethodInfo method, HarmonyMethod enter)
+        {
+            if (!PatchedMethods.Add(method))
+            {
+                return;
+            }
+            try
+            {
+                Plugin.Harmony.Patch(method, prefix: enter, finalizer: finalizer);
+            }
+            catch (Exception e)
+            {
+                Plugin.Log.LogWarning($"Context patcher: couldn't wrap {method.DeclaringType?.Name}.{method.Name}: {e.Message}");
+            }
+        }
+
+        private static void Prefix(Component __instance, out int __state)
+        {
+            __state = PlayerContext.Current;
+            if (PlayerContext.Active)
+            {
+                PlayerContext.Enter(Owners.Of(__instance));
+            }
+        }
+
+        private static void IteratorPrefix(object __instance, out int __state)
+        {
+            __state = PlayerContext.Current;
+            if (PlayerContext.Active && IteratorThis.TryGetValue(__instance.GetType(), out FieldInfo self))
+            {
+                PlayerContext.Enter(Owners.Of(self.GetValue(__instance) as Component));
+            }
+        }
+
+        private static Exception Finalizer(Exception __exception, int __state)
+        {
+            PlayerContext.Exit(__state);
+            return __exception;
+        }
+    }
+}
