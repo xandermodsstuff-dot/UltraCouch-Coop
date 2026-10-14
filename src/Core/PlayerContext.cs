@@ -54,6 +54,75 @@ namespace UltrakillSplitscreen
         }
 
         /// <summary>
+        /// Plain static fields the game keeps once but each player needs their own of. Auto-aim on/off is a static
+        /// on the auto-aim component: whichever player's loaded or changed last decided it for both.
+        /// </summary>
+        private static readonly FieldInfo[] PerPlayerStaticFields =
+        {
+            AccessTools.Field(typeof(CameraFrustumTargeter), nameof(CameraFrustumTargeter.isEnabled)),
+        };
+
+        private static List<PerPlayerStatic> statics;
+
+        /// <summary>A static field with one value per player, swapped in and out with the singletons.</summary>
+        private abstract class PerPlayerStatic
+        {
+            public abstract void Fill();
+
+            public abstract void Swap(int from, int to);
+        }
+
+        /// <summary>Typed, so swapping a bool doesn't allocate (it happens around a hundred times a frame).</summary>
+        private sealed class PerPlayerStatic<T> : PerPlayerStatic
+        {
+            private readonly Func<T> get;
+            private readonly Action<T> set;
+            private readonly T[] values = new T[2];
+
+            public PerPlayerStatic(FieldInfo field)
+            {
+                DynamicMethod getter = new DynamicMethod("Get_" + field.Name, typeof(T), Type.EmptyTypes, typeof(PlayerContext).Module, true);
+                ILGenerator il = getter.GetILGenerator();
+                il.Emit(OpCodes.Ldsfld, field);
+                il.Emit(OpCodes.Ret);
+                this.get = (Func<T>)getter.CreateDelegate(typeof(Func<T>));
+                DynamicMethod setter = new DynamicMethod("Set_" + field.Name, typeof(void), new[] { typeof(T) }, typeof(PlayerContext).Module, true);
+                il = setter.GetILGenerator();
+                il.Emit(OpCodes.Ldarg_0);
+                il.Emit(OpCodes.Stsfld, field);
+                il.Emit(OpCodes.Ret);
+                this.set = (Action<T>)setter.CreateDelegate(typeof(Action<T>));
+            }
+
+            /// <summary>Both players start with the game's current value.</summary>
+            public override void Fill()
+            {
+                this.values[P1] = this.values[P2] = this.get();
+            }
+
+            public override void Swap(int from, int to)
+            {
+                this.values[from] = this.get();
+                this.set(this.values[to]);
+            }
+        }
+
+        private static List<PerPlayerStatic> CreateStatics()
+        {
+            List<PerPlayerStatic> list = new List<PerPlayerStatic>();
+            foreach (FieldInfo field in PerPlayerStaticFields)
+            {
+                if (field == null || !field.IsStatic)
+                {
+                    Plugin.Log.LogWarning($"A per-player static field is missing in this game version; it stays shared");
+                    continue;
+                }
+                list.Add((PerPlayerStatic)Activator.CreateInstance(typeof(PerPlayerStatic<>).MakeGenericType(field.FieldType), field));
+            }
+            return list;
+        }
+
+        /// <summary>
         /// Starts a two-player level: each entry maps a singleton type to player 1's and player 2's instance.
         /// </summary>
         public static void Begin(IEnumerable<KeyValuePair<Type, MonoSingleton[]>> perPlayer)
@@ -65,6 +134,11 @@ namespace UltrakillSplitscreen
                 binding.PerSlot[P1] = pair.Value[P1];
                 binding.PerSlot[P2] = pair.Value[P2];
                 Bindings.Add(binding);
+            }
+            statics = statics ?? CreateStatics();
+            foreach (PerPlayerStatic field in statics)
+            {
+                field.Fill();
             }
             Current = P1;
             Baseline = P1;
@@ -135,6 +209,13 @@ namespace UltrakillSplitscreen
             if (!Active && slot != P1)
             {
                 return;
+            }
+            if (Active)
+            {
+                for (int i = 0; i < statics.Count; i++)
+                {
+                    statics[i].Swap(Current, slot);
+                }
             }
             for (int i = 0; i < Bindings.Count; i++)
             {

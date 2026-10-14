@@ -39,12 +39,18 @@ namespace UltrakillSplitscreen
 
         private static void Postfix(object __result, object original)
         {
-            if (!PlayerContext.Active || PlayerContext.Current != PlayerContext.P2)
+            if (!PlayerContext.Active)
             {
                 return;
             }
             GameObject spawned = __result as GameObject ?? (__result as Component)?.gameObject;
             if (spawned == null)
+            {
+                return;
+            }
+            // Explosions, muzzle flashes and level pieces with lights that light the gun light player 2's gun too.
+            ViewIsolation.FixSpawnedLights(original as Object, spawned);
+            if (PlayerContext.Current != PlayerContext.P2)
             {
                 return;
             }

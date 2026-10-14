@@ -61,6 +61,9 @@ namespace UltrakillSplitscreen
 
         public static int MethodCount => PatchedMethods.Count;
 
+        /// <summary>Every game type whose methods run as their owner (for the test bridge's audit).</summary>
+        public static IEnumerable<Type> WrappedTypes => PatchedTypes;
+
         public static bool IsPatched(Type type)
         {
             return PatchedTypes.Contains(type);

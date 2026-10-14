@@ -74,6 +74,9 @@ namespace UltrakillSplitscreen
             BodyVisibility.End();
             SplitShaderGlobals.End();
             SplitMenu.End();
+            SplitZones.End();
+            SplitRooms.End();
+            ViewIsolation.End();
             PlayerContext.End();
             SplitSettings.End();
             Owners.Clear();
@@ -366,6 +369,27 @@ namespace UltrakillSplitscreen
             {
                 PlayerContext.Exit(previous);
             }
+        }
+
+        /// <summary>The player whose camera is closest to a point (for level objects that switch on and off by distance).</summary>
+        public int NearestSlot(Vector3 position)
+        {
+            int nearest = PlayerContext.P1;
+            float best = float.MaxValue;
+            foreach (PlayerRig rig in this.Rigs)
+            {
+                if (rig?.MainCamera == null)
+                {
+                    continue;
+                }
+                float distance = (rig.MainCamera.transform.position - position).sqrMagnitude;
+                if (distance < best)
+                {
+                    best = distance;
+                    nearest = rig.Slot;
+                }
+            }
+            return nearest;
         }
 
         /// <summary>World-wide assists (game speed, boss difficulty override, cheats) are the same for both players.</summary>

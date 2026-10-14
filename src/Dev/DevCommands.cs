@@ -12,6 +12,7 @@ namespace UltrakillSplitscreen
         {
             DevInput.Register();
             DevCounters.Register();
+            DevLevelCommands.Register();
             DevBridge.Register("ping", args => new { scene = SceneHelper.CurrentScene, frame = Time.frameCount, split = SplitRunner.IsSplit });
             DevBridge.Register("load", args =>
             {
@@ -91,7 +92,16 @@ namespace UltrakillSplitscreen
                 {
                     throw new ArgumentException($"player {args[0]} has no {args[1]}");
                 }
-                return Read(component, args[2]);
+                // As that player, so per-player statics (auto-aim on/off) read as theirs.
+                int previous = PlayerContext.Enter(rig.Slot);
+                try
+                {
+                    return Read(component, args[2]);
+                }
+                finally
+                {
+                    PlayerContext.Exit(previous);
+                }
             });
             DevBridge.Register("single", args =>
             {
@@ -445,6 +455,7 @@ namespace UltrakillSplitscreen
                     yaw = rig.MainCamera ? rig.MainCamera.transform.eulerAngles.y : 0f,
                     hudCameraMask = rig.HudCamera ? rig.HudCamera.cullingMask : 0,
                     hp = rig.Movement ? rig.Movement.hp : -1,
+                    dead = rig.Movement && rig.Movement.dead,
                     stamina = rig.Movement ? rig.Movement.boostCharge : 0f,
                     sliding = rig.Movement && rig.Movement.sliding,
                     velocity = rig.Movement ? rig.Movement.rb.velocity.ToString("F1") : null,

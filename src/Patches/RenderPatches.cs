@@ -1,5 +1,7 @@
 using System.Collections.Generic;
+using System.Linq;
 using System.Reflection;
+using System.Reflection.Emit;
 using HarmonyLib;
 using UnityEngine;
 
@@ -40,6 +42,41 @@ namespace UltrakillSplitscreen
             if (replaced == 0)
             {
                 Plugin.Log.LogWarning($"{original.Name}: no Screen.width/height reads found to redirect");
+            }
+        }
+    }
+
+    /// <summary>
+    /// The outdoor light (the sun) is re-masked as players walk in and out of buildings, to light the gun only
+    /// while someone's outside. Lighting the gun layer also lights player 2's gun layer, or player 2's gun goes dark
+    /// outdoors.
+    /// </summary>
+    [HarmonyPatch]
+    internal static class LightMaskPatch
+    {
+        private static readonly MethodInfo SetCullingMask = AccessTools.PropertySetter(typeof(Light), nameof(Light.cullingMask));
+
+        private static IEnumerable<MethodBase> TargetMethods()
+        {
+            foreach (MethodInfo method in AccessTools.GetDeclaredMethods(typeof(OutdoorLightMaster)))
+            {
+                if (method.GetMethodBody() != null && PatchProcessor.ReadMethodBody(method).Any(op => Equals(op.Value, SetCullingMask)))
+                {
+                    yield return method;
+                }
+            }
+        }
+
+        private static IEnumerable<CodeInstruction> Transpiler(IEnumerable<CodeInstruction> instructions)
+        {
+            foreach (CodeInstruction instruction in instructions)
+            {
+                if (instruction.Calls(SetCullingMask))
+                {
+                    instruction.opcode = OpCodes.Call;
+                    instruction.operand = AccessTools.Method(typeof(ViewIsolation), nameof(ViewIsolation.SetLightMask));
+                }
+                yield return instruction;
             }
         }
     }

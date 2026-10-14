@@ -99,6 +99,7 @@ namespace UltrakillSplitscreen
             ViewIsolation.Tick(session);
             session.CatchUpActivation();
             session.SyncSharedAssists();
+            SplitRooms.Tick();
             if (Time.frameCount % 120 == 0)
             {
                 ContextPatcher.SweepLateTypes(session.P2.Root);

@@ -141,9 +141,122 @@ def main():
     ok(f"menuset float fieldOfView {fov0[0]}")
     unpause_by(1)
 
+    auto_aim()
+    shop_zones()
+    gun_lights()
+
     prefs_after = (file_hash("Prefs.json"), file_hash("LocalPrefs.json"), file_hash("Binds.json"))
     check("the game's own settings and key binds files weren't changed", prefs_before == prefs_after, f"{prefs_before} -> {prefs_after}")
+
+    rooms()
     return report()
+
+
+def set_auto_aim(player, on):
+    pause_by(player)
+    ok(f"menuset bool autoAim {str(on).lower()}")
+    unpause_by(player)
+
+
+def auto_aim():
+    """Bug 1: auto-aim on in one player's settings turned it on for both (the game keeps it in one static)."""
+    before = ok("pref bool autoAim")
+    ok("tp 1 0 0.5 253 0")
+    ok("tp 2 1.5 0.5 253 0")
+    for p1, p2 in ((False, True), (True, False)):
+        set_auto_aim(1, p1)
+        set_auto_aim(2, p2)
+        wait(0.3)
+        live = [get(1, "CameraFrustumTargeter", "isEnabled"), get(2, "CameraFrustumTargeter", "isEnabled")]
+        check(f"auto-aim {'on' if p1 else 'off'} for player 1 and {'on' if p2 else 'off'} for player 2 stays that way",
+              live == [str(p1), str(p2)], str(live))
+    # With an enemy in front of each, only the player with auto-aim on gets a target.
+    ok("spawnenemy 1 8 Filth")
+    ok("spawnenemy 2 8 Filth")
+    wait(1.0)
+    targets = [get(1, "CameraFrustumTargeter", "CurrentTarget"), get(2, "CameraFrustumTargeter", "CurrentTarget")]
+    check("only the player with auto-aim on aims at something", targets[0] not in (None, "null") and targets[1] in (None, "null"), str(targets))
+    ok("killenemies")
+    ok("heal 1 200")
+    ok("heal 2 200")
+    set_auto_aim(1, before[0])
+    set_auto_aim(2, before[1])
+
+
+def arms():
+    return {a["player"]: a for a in ok("arms")}
+
+
+def gun_up(a):
+    return a["gunActivated"] and a["gunShown"] and not a["shopping"]
+
+
+def shop_zones():
+    """Bug 2: the shop remembered the first player's gun, so player 1 shopping lowered and locked player 2's."""
+    out1, out2 = "tp 1 0 0.5 253 0", "tp 2 1.5 0.5 253 0"
+    ok(out1)
+    ok(out2)
+    wait(0.8)
+    ok("goto 2 ShopZone 1")
+    wait(0.8)
+    a = arms()
+    check("player 2 at the shop lowers only player 2's gun", not gun_up(a[2]) and gun_up(a[1]), str(a))
+    ok(out2)
+    wait(0.8)
+    ok("goto 1 ShopZone 1")
+    wait(0.8)
+    a = arms()
+    check("then player 1 at the same shop lowers only player 1's gun", not gun_up(a[1]) and gun_up(a[2]), str(a))
+    ok("goto 2 ShopZone 1")
+    wait(0.8)
+    ok(out1)
+    wait(0.8)
+    a = arms()
+    check("player 1 leaving gets player 1's gun back; player 2, still there, keeps shopping", gun_up(a[1]) and not gun_up(a[2]), str(a))
+    ok(out2)
+    wait(0.8)
+    a = arms()
+    check("player 2 leaving gets player 2's gun back", gun_up(a[1]) and gun_up(a[2]), str(a))
+    switched = ok("weapon 2 2")
+    ok("weapon 2 1")
+    check("and player 2 can switch weapons again", switched and "Revolver" not in switched, str(switched))
+
+
+def gun_lights():
+    """Bug 2: lights that start lighting the gun later (the sun outdoors, spawned lights) skipped player 2's gun."""
+    outside = ok("sun add")
+    ok("sun remove")
+    check("the sun lights player 2's gun whenever it lights player 1's",
+          all(l["lightsGun"] and l["lightsLayer3"] for l in outside), str(outside[:2]))
+    spawned = ok("spawnlight")
+    check("a spawned light that lights the gun lights player 2's gun too", spawned["lightsGun"] and spawned["lightsLayer3"], str(spawned))
+
+
+def room_on(name):
+    return ok(f'room "{name}"')["activeSelf"]
+
+
+def rooms():
+    """Bug 3: walking up to a door turns rooms off; with the players apart that included the other player's room."""
+    ok("doorpass 1 LargeDoor")
+    wait(1.5)
+    check("1-1's first big door turns its rooms on", room_on("1 - First Field") and room_on("2 - Indoors"))
+    ok('tproom 2 "1 - First Field"')
+    wait(0.5)
+    ok('doorpass 1 "LargeDoor (2)"')
+    wait(1.5)
+    check("player 1 at the next door leaves player 2's room on", room_on("1 - First Field"))
+    check("and turns off the room nobody's in", not room_on("2 - Indoors"))
+    ok('tproom 2 "2 - Indoors"')
+    wait(1.0)
+    check("player 2 walking back to a room that was turned off turns it on", room_on("2 - Indoors"))
+    check("and the room player 2 left turns off", not room_on("1 - First Field"))
+    ok('doorpass 2 "LargeDoor (2)"')
+    wait(1.0)
+    ok('tproom 1 "4 - Altar Field"')
+    wait(1.5)
+    door = [d for d in ok("rooms")["doors"] if d["path"] == "LargeDoor (2)"][0]
+    check("a door stays open while the other player is still in its doorway", door["open"], str(door))
 
 
 if __name__ == "__main__":
