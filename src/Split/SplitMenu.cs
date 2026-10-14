@@ -1,0 +1,217 @@
+using System.Collections.Generic;
+using System.Linq;
+using System.Reflection;
+using HarmonyLib;
+using TMPro;
+using UnityEngine;
+using UnityEngine.InputSystem;
+using UnityEngine.InputSystem.UI;
+using UnityEngine.InputSystem.Utilities;
+
+namespace UltrakillSplitscreen
+{
+    /// <summary>
+    /// The pause menu in split-screen (PLAN.md 3.12). Either player's pause button pauses both players. The menu
+    /// then belongs to whoever pressed it:
+    /// - only their device moves through it (the menus' own controls are limited to that device);
+    /// - only their pause button closes it;
+    /// - shared code acts for them while it's open, so the settings pages show and change their settings, and the
+    ///   controls page shows their keys (player 1) or controller layout (player 2).
+    /// </summary>
+    internal static class SplitMenu
+    {
+        private static int pressedBy = PlayerContext.P1;
+        private static int pressedFrame = -1;
+        private static readonly Dictionary<TMP_Text, string> OriginalTitles = new Dictionary<TMP_Text, string>();
+
+        /// <summary>Who has the pause menu, or -1 when the game isn't paused by a player.</summary>
+        public static int Owner { get; private set; } = -1;
+
+        /// <summary>Called when a player's pause button is read as pressed.</summary>
+        public static void NotePausePressed(int slot)
+        {
+            pressedBy = slot;
+            pressedFrame = Time.frameCount;
+        }
+
+        public static void OnPaused(SplitSession session)
+        {
+            Owner = pressedFrame >= Time.frameCount - 1 ? pressedBy : PlayerContext.P1;
+            int previous = PlayerContext.Enter(PlayerContext.P2);
+            try
+            {
+                // Pause stops "the" player; stop player 2 too.
+                PlayerRig p2 = session.P2;
+                p2.Movement.enabled = false;
+                p2.CameraController.activated = false;
+                GunControl gc = p2.Root.GetComponentInChildren<GunControl>(true);
+                if (gc != null)
+                {
+                    gc.activated = false;
+                }
+            }
+            finally
+            {
+                PlayerContext.Exit(previous);
+            }
+            LimitMenuDevices(session, Owner);
+            PlayerContext.SetBaseline(Owner);
+            RefreshPerPlayerItems();
+            SetTitles(Owner);
+            Plugin.Log.LogInfo($"Paused by player {Owner + 1}");
+        }
+
+        public static void OnUnpaused(SplitSession session)
+        {
+            PlayerContext.SetBaseline(PlayerContext.P1);
+            int previous = PlayerContext.Enter(PlayerContext.P2);
+            try
+            {
+                PlayerRig p2 = session.P2;
+                if (!p2.Movement.dead)
+                {
+                    p2.Movement.enabled = true;
+                    p2.CameraController.activated = true;
+                    GunControl gc = p2.Root.GetComponentInChildren<GunControl>(true);
+                    FistControl fc = p2.Root.GetComponentInChildren<FistControl>(true);
+                    if (fc == null || !fc.shopping)
+                    {
+                        if (gc != null && !gc.stayUnarmed)
+                        {
+                            gc.activated = true;
+                        }
+                        if (fc != null)
+                        {
+                            fc.activated = true;
+                        }
+                    }
+                }
+            }
+            finally
+            {
+                PlayerContext.Exit(previous);
+            }
+            Owner = -1;
+            LimitMenuDevices(session, PlayerContext.P1);
+            SetTitles(-1);
+        }
+
+        /// <summary>While paused, only the owner's pause button counts (it closes the menu and sub-menus).</summary>
+        public static bool OwnerOnly(int slot)
+        {
+            // If player 2's controller disconnects while they have the menu, player 1 can close it.
+            return Owner < 0 || slot == Owner || (Owner == PlayerContext.P2 && SplitInput.Player2Pad == null);
+        }
+
+        public static void End()
+        {
+            InputSystemUIInputModule module = Object.FindObjectOfType<InputSystemUIInputModule>();
+            if (module != null && module.actionsAsset != null)
+            {
+                module.actionsAsset.devices = null;
+            }
+            SetTitles(-1);
+            OriginalTitles.Clear();
+            Owner = -1;
+        }
+
+        /// <summary>The menus' own controls hear only the menu owner's devices (outside the menu: player 1's).</summary>
+        private static void LimitMenuDevices(SplitSession session, int slot)
+        {
+            InputSystemUIInputModule module = Object.FindObjectOfType<InputSystemUIInputModule>();
+            if (module == null || module.actionsAsset == null)
+            {
+                return;
+            }
+            InputDevice[] devices = slot == PlayerContext.P2
+                ? (SplitInput.Player2Pad != null ? new InputDevice[] { SplitInput.Player2Pad } : new InputDevice[0])
+                : InputSystem.devices.Where(d => !(d is Gamepad) && !(d is Joystick)).ToArray();
+            module.actionsAsset.devices = new ReadOnlyArray<InputDevice>(devices);
+        }
+
+        /// <summary>
+        /// Settings pages read their values once, when built (rebuilding them while the menu is hidden breaks them).
+        /// Instead, the per-player items are set to the new owner's values in place, without triggering a save; we're
+        /// already acting as the owner, so the reads return the owner's values.
+        /// </summary>
+        private static void RefreshPerPlayerItems()
+        {
+            foreach (SettingsMenu.Components.SettingsItemBuilder item in Resources.FindObjectsOfTypeAll<SettingsMenu.Components.SettingsItemBuilder>())
+            {
+                if (item == null || !item.gameObject.scene.IsValid() || item.asset == null || !SplitSettings.PerPlayerKeys.Contains(item.asset.preferenceKey.key))
+                {
+                    continue;
+                }
+                SettingsMenu.Models.PreferenceKey key = item.asset.preferenceKey;
+                LabelForOwner(item);
+                UnityEngine.UI.Slider slider = item.GetComponentInChildren<UnityEngine.UI.Slider>(true);
+                UnityEngine.UI.Toggle toggle = item.GetComponentInChildren<UnityEngine.UI.Toggle>(true);
+                TMP_Dropdown dropdown = item.GetComponentInChildren<TMP_Dropdown>(true);
+                if (slider != null)
+                {
+                    slider.SetValueWithoutNotify(key.GetFloatValue() * item.asset.valueDisplayMultiplayer);
+                }
+                else if (toggle != null)
+                {
+                    toggle.SetIsOnWithoutNotify(key.GetBoolValue());
+                }
+                else if (dropdown != null)
+                {
+                    dropdown.SetValueWithoutNotify(key.GetIntValue());
+                }
+            }
+        }
+
+        private static readonly AccessTools.FieldRef<SettingsMenu.Components.SettingsItemBuilder, TMP_Text> ItemLabel =
+            AccessTools.FieldRefAccess<SettingsMenu.Components.SettingsItemBuilder, TMP_Text>("label");
+
+        /// <summary>For player 2 the game's look sensitivity is their stick's, so the slider says so.</summary>
+        public static void LabelForOwner(SettingsMenu.Components.SettingsItemBuilder item)
+        {
+            if (item?.asset == null || item.asset.preferenceKey.key != "mouseSensitivity")
+            {
+                return;
+            }
+            TMP_Text label = ItemLabel(item);
+            if (label != null)
+            {
+                label.text = PlayerContext.Active && PlayerContext.Current == PlayerContext.P2 ? "STICK SENSITIVITY" : item.asset.GetLabel();
+            }
+        }
+
+        /// <summary>"PAUSED: PLAYER 2" / "--PLAYER 2 OPTIONS--", so it's clear whose settings these are.</summary>
+        private static void SetTitles(int slot)
+        {
+            Canvas shared = SplitSession.Current?.Overlay?.Shared;
+            if (shared == null)
+            {
+                return;
+            }
+            foreach (string path in new[] { "PauseMenu/Text", "OptionsMenu/Text" })
+            {
+                TMP_Text text = shared.transform.Find(path)?.GetComponent<TMP_Text>();
+                if (text == null)
+                {
+                    continue;
+                }
+                if (!OriginalTitles.TryGetValue(text, out string original))
+                {
+                    OriginalTitles[text] = original = text.text;
+                }
+                if (slot < 0)
+                {
+                    text.text = original;
+                }
+                else if (original.StartsWith("--") && original.EndsWith("--"))
+                {
+                    // "--OPTIONS--" -> "--PLAYER 2 OPTIONS--" (short enough not to wrap)
+                    text.text = $"--PLAYER {slot + 1} {original.Trim('-').Trim()}--";
+                }
+                else
+                {
+                    text.text = $"{original}: PLAYER {slot + 1}";
+                }
+            }
+        }
+    }
+}

@@ -25,6 +25,22 @@ namespace UltrakillSplitscreen
         /// <summary>Number of switches since the level started (diagnostics).</summary>
         public static long SwitchCount { get; private set; }
 
+        /// <summary>
+        /// Who shared code (menus, level scripts) acts for: player 1, except while the pause menu is open, when it's
+        /// the player who opened it. That way the menu's settings pages, controls page and button prompts all work
+        /// with the menu owner's controls and settings; gameplay is frozen meanwhile.
+        /// </summary>
+        public static int Baseline { get; private set; }
+
+        public static void SetBaseline(int slot)
+        {
+            Baseline = Active ? slot : P1;
+            if (Active && Current != Baseline)
+            {
+                Apply(Baseline);
+            }
+        }
+
         private static readonly List<Binding> Bindings = new List<Binding>();
         private static readonly Dictionary<Type, MonoSingleton> SingletonTable =
             Traverse.Create(typeof(MonoSingleton)).Field("s_Instances").GetValue<Dictionary<Type, MonoSingleton>>();
@@ -51,6 +67,7 @@ namespace UltrakillSplitscreen
                 Bindings.Add(binding);
             }
             Current = P1;
+            Baseline = P1;
             SwitchCount = 0;
             Active = true;
             Apply(P1);
@@ -64,6 +81,7 @@ namespace UltrakillSplitscreen
                 Apply(P1);
             }
             Active = false;
+            Baseline = P1;
             Current = P1;
             Bindings.Clear();
         }

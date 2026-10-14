@@ -40,6 +40,18 @@ namespace UltrakillSplitscreen
             return (code & BodyFlag) != 0 ? (code & 15) - 1 : None;
         }
 
+        // Single components owned by a player but sitting on a shared object (player 1's input manager, renderer,
+        // assist settings), which a tag on the object would wrongly extend to everything else on it.
+        private static readonly Dictionary<int, int> ComponentOverrides = new Dictionary<int, int>();
+
+        public static void SetComponentOwner(Component component, int slot)
+        {
+            if (component != null)
+            {
+                ComponentOverrides[component.GetInstanceID()] = slot + 1;
+            }
+        }
+
         private static int Lookup(Component component)
         {
             if (component == null)
@@ -47,6 +59,10 @@ namespace UltrakillSplitscreen
                 return 0;
             }
             int id = component.GetInstanceID();
+            if (ComponentOverrides.TryGetValue(id, out int overridden))
+            {
+                return overridden;
+            }
             if (Cache.TryGetValue(id, out int code))
             {
                 return code;
@@ -97,6 +113,7 @@ namespace UltrakillSplitscreen
         public static void Clear()
         {
             Cache.Clear();
+            ComponentOverrides.Clear();
         }
     }
 }

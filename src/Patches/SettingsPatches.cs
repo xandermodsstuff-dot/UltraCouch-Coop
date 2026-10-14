@@ -1,0 +1,290 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Reflection;
+using System.Reflection.Emit;
+using HarmonyLib;
+using Newtonsoft.Json.Linq;
+
+namespace UltrakillSplitscreen
+{
+    /// <summary>
+    /// Reads of per-player settings return the current player's own value (when they've saved one; otherwise the
+    /// game's value, which is the starting point for both players). One patch class per value type, because a
+    /// patch's __result must have the method's exact return type.
+    /// </summary>
+    [HarmonyPatch]
+    internal static class SettingsReadFloatPatch
+    {
+        private static IEnumerable<MethodBase> TargetMethods()
+        {
+            yield return AccessTools.Method(typeof(PrefsManager), nameof(PrefsManager.GetFloat));
+            yield return AccessTools.Method(typeof(PrefsManager), nameof(PrefsManager.GetFloatLocal));
+        }
+
+        private static bool Prefix(string key, ref float __result)
+        {
+            if (SplitSettings.IsRouted(key) && SplitSettings.TryGet(key, out JToken value) && (value.Type == JTokenType.Float || value.Type == JTokenType.Integer))
+            {
+                __result = value.Value<float>();
+                return false;
+            }
+            return true;
+        }
+    }
+
+    [HarmonyPatch]
+    internal static class SettingsReadBoolPatch
+    {
+        private static IEnumerable<MethodBase> TargetMethods()
+        {
+            yield return AccessTools.Method(typeof(PrefsManager), nameof(PrefsManager.GetBool));
+            yield return AccessTools.Method(typeof(PrefsManager), nameof(PrefsManager.GetBoolLocal));
+        }
+
+        private static bool Prefix(string key, ref bool __result)
+        {
+            if (SplitSettings.IsRouted(key) && SplitSettings.TryGet(key, out JToken value) && value.Type == JTokenType.Boolean)
+            {
+                __result = value.Value<bool>();
+                return false;
+            }
+            return true;
+        }
+    }
+
+    [HarmonyPatch]
+    internal static class SettingsReadIntPatch
+    {
+        private static IEnumerable<MethodBase> TargetMethods()
+        {
+            yield return AccessTools.Method(typeof(PrefsManager), nameof(PrefsManager.GetInt));
+            yield return AccessTools.Method(typeof(PrefsManager), nameof(PrefsManager.GetIntLocal));
+        }
+
+        private static bool Prefix(string key, ref int __result)
+        {
+            if (SplitSettings.IsRouted(key) && SplitSettings.TryGet(key, out JToken value) && value.Type == JTokenType.Integer)
+            {
+                __result = value.Value<int>();
+                return false;
+            }
+            return true;
+        }
+    }
+
+    /// <summary>
+    /// Writes of per-player settings go to the current player's file (during a pause, that's the player who
+    /// paused) and only that player's objects hear about the change. The game's prefs files aren't touched.
+    /// </summary>
+    [HarmonyPatch]
+    internal static class SettingsWriteFloatPatch
+    {
+        private static IEnumerable<MethodBase> TargetMethods()
+        {
+            yield return AccessTools.Method(typeof(PrefsManager), nameof(PrefsManager.SetFloat));
+            yield return AccessTools.Method(typeof(PrefsManager), nameof(PrefsManager.SetFloatLocal));
+        }
+
+        private static bool Prefix(string key, float content)
+        {
+            if (!SplitSettings.IsRouted(key))
+            {
+                return true;
+            }
+            SplitSettings.Set(key, content);
+            return false;
+        }
+    }
+
+    [HarmonyPatch]
+    internal static class SettingsWriteBoolPatch
+    {
+        private static IEnumerable<MethodBase> TargetMethods()
+        {
+            yield return AccessTools.Method(typeof(PrefsManager), nameof(PrefsManager.SetBool));
+            yield return AccessTools.Method(typeof(PrefsManager), nameof(PrefsManager.SetBoolLocal));
+        }
+
+        private static bool Prefix(string key, bool content)
+        {
+            if (!SplitSettings.IsRouted(key))
+            {
+                return true;
+            }
+            SplitSettings.Set(key, content);
+            return false;
+        }
+    }
+
+    [HarmonyPatch]
+    internal static class SettingsWriteIntPatch
+    {
+        private static IEnumerable<MethodBase> TargetMethods()
+        {
+            yield return AccessTools.Method(typeof(PrefsManager), nameof(PrefsManager.SetInt));
+            yield return AccessTools.Method(typeof(PrefsManager), nameof(PrefsManager.SetIntLocal));
+        }
+
+        private static bool Prefix(string key, int content)
+        {
+            if (!SplitSettings.IsRouted(key))
+            {
+                return true;
+            }
+            SplitSettings.Set(key, content);
+            return false;
+        }
+    }
+
+    /// <summary>The camera's look speed is the current player's (player 2: their stick sensitivity).</summary>
+    [HarmonyPatch(typeof(CameraController), "LateUpdate")]
+    internal static class SensitivityPatch
+    {
+        private static IEnumerable<CodeInstruction> Transpiler(IEnumerable<CodeInstruction> instructions)
+        {
+            FieldInfo sensitivity = AccessTools.Field(typeof(OptionsManager), nameof(OptionsManager.mouseSensitivity));
+            int replaced = 0;
+            foreach (CodeInstruction instruction in instructions)
+            {
+                if (instruction.LoadsField(sensitivity))
+                {
+                    instruction.opcode = OpCodes.Call;
+                    instruction.operand = AccessTools.Method(typeof(SplitSettings), nameof(SplitSettings.Sensitivity));
+                    replaced++;
+                }
+                yield return instruction;
+            }
+            if (replaced == 0)
+            {
+                Plugin.Log.LogWarning("CameraController.LateUpdate: sensitivity read not found");
+            }
+        }
+    }
+
+    /// <summary>
+    /// The controls page is built for the keyboard-and-mouse scheme. For player 2's menu it shows (and rebinds,
+    /// and resets) the controller scheme instead, on player 2's own controls.
+    /// </summary>
+    [HarmonyPatch]
+    internal static class ControlsSchemePatch
+    {
+        private static readonly MethodInfo KeyboardScheme = AccessTools.PropertyGetter(typeof(InputActions), nameof(InputActions.KeyboardMouseScheme));
+
+        private static IEnumerable<MethodBase> TargetMethods()
+        {
+            foreach (Type type in new[] { typeof(ControlsOptions), typeof(ControlsOptionsKey) })
+            {
+                foreach (MethodBase method in AccessTools.GetDeclaredMethods(type).Cast<MethodBase>().Concat(NestedMethods(type)))
+                {
+                    if (method.GetMethodBody() != null && PatchProcessor.ReadMethodBody(method).Any(op => Equals(op.Value, KeyboardScheme)))
+                    {
+                        yield return method;
+                    }
+                }
+            }
+            yield return AccessTools.Method(typeof(InputManager), nameof(InputManager.ResetToDefault), Type.EmptyTypes);
+        }
+
+        /// <summary>Lambdas (button callbacks) compile into nested classes.</summary>
+        private static IEnumerable<MethodBase> NestedMethods(Type type)
+        {
+            foreach (Type nested in type.GetNestedTypes(BindingFlags.NonPublic | BindingFlags.Public))
+            {
+                foreach (MethodInfo method in AccessTools.GetDeclaredMethods(nested))
+                {
+                    if (!method.IsGenericMethodDefinition && !nested.IsGenericTypeDefinition)
+                    {
+                        yield return method;
+                    }
+                }
+            }
+        }
+
+        private static IEnumerable<CodeInstruction> Transpiler(IEnumerable<CodeInstruction> instructions)
+        {
+            foreach (CodeInstruction instruction in instructions)
+            {
+                if (instruction.Calls(KeyboardScheme))
+                {
+                    instruction.opcode = OpCodes.Call;
+                    instruction.operand = AccessTools.Method(typeof(SplitSettings), nameof(SplitSettings.Scheme));
+                }
+                yield return instruction;
+            }
+        }
+    }
+
+    /// <summary>A settings item built while player 2 has the menu gets player 2's label (stick sensitivity).</summary>
+    [HarmonyPatch(typeof(SettingsMenu.Components.SettingsItemBuilder), nameof(SettingsMenu.Components.SettingsItemBuilder.ConfigureFrom))]
+    internal static class SettingsLabelPatch
+    {
+        private static void Postfix(SettingsMenu.Components.SettingsItemBuilder __instance)
+        {
+            SplitMenu.LabelForOwner(__instance);
+        }
+    }
+
+    /// <summary>Rebinding a key for player 2 listens to their controller only.</summary>
+    [HarmonyPatch(typeof(InputManager), nameof(InputManager.WaitForButton))]
+    internal static class Player2RebindPatch
+    {
+        private static void Prefix(InputManager __instance, ref List<string> allowedPaths)
+        {
+            if (PlayerContext.Active && Owners.Of(__instance) == PlayerContext.P2)
+            {
+                allowedPaths = new List<string> { "<Gamepad>" };
+            }
+        }
+    }
+
+    /// <summary>
+    /// Pausing and unpausing act on "the" player: always player 1 here, whoever pressed the button, and then the
+    /// same is done for player 2 (<see cref="SplitMenu"/>).
+    /// </summary>
+    [HarmonyPatch(typeof(OptionsManager), nameof(OptionsManager.Pause))]
+    internal static class PausePatch
+    {
+        private static void Prefix()
+        {
+            PlayerContext.Enter(PlayerContext.P1);
+        }
+
+        private static void Postfix(OptionsManager __instance)
+        {
+            if (SplitSession.Current != null && !__instance.mainMenu)
+            {
+                SplitMenu.OnPaused(SplitSession.Current);
+            }
+        }
+
+        private static Exception Finalizer(Exception __exception)
+        {
+            PlayerContext.Exit(PlayerContext.Baseline);
+            return __exception;
+        }
+    }
+
+    [HarmonyPatch(typeof(OptionsManager), nameof(OptionsManager.UnPause))]
+    internal static class UnpausePatch
+    {
+        private static void Prefix()
+        {
+            PlayerContext.Enter(PlayerContext.P1);
+        }
+
+        private static void Postfix()
+        {
+            if (SplitSession.Current != null)
+            {
+                SplitMenu.OnUnpaused(SplitSession.Current);
+            }
+        }
+
+        private static Exception Finalizer(Exception __exception)
+        {
+            PlayerContext.Exit(PlayerContext.Baseline);
+            return __exception;
+        }
+    }
+}

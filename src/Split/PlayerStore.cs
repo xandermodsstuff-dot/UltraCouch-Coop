@@ -47,6 +47,23 @@ namespace UltrakillSplitscreen
             return Stores[slot] ?? (Stores[slot] = new PlayerStore(slot));
         }
 
+        public bool TryGet(string key, out JToken value)
+        {
+            return this.values.TryGetValue(key, out value) && value != null && value.Type != JTokenType.Null;
+        }
+
+        public void Set(string key, JToken value)
+        {
+            if (this.values.TryGetValue(key, out JToken old) && JToken.DeepEquals(old, value))
+            {
+                return;
+            }
+            this.values[key] = value;
+            this.dirty = true;
+        }
+
+        public string FilePath => this.path;
+
         public int GetInt(string key, int fallback)
         {
             return this.values.TryGetValue(key, out JToken token) && token.Type == JTokenType.Integer ? token.Value<int>() : fallback;

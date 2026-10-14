@@ -22,6 +22,7 @@ namespace UltrakillSplitscreen
         public PlayerTracker Tracker;
         public PostProcessV2_Handler Renderer;
         public WeaponWheel Wheel;
+        public AssistController Assists;
     }
 
     /// <summary>
@@ -72,7 +73,9 @@ namespace UltrakillSplitscreen
             SplitInput.End();
             BodyVisibility.End();
             SplitShaderGlobals.End();
+            SplitMenu.End();
             PlayerContext.End();
+            SplitSettings.End();
             Owners.Clear();
             SplitView.EndFov();
             SplitView.Reset(Current.P1);
@@ -132,6 +135,15 @@ namespace UltrakillSplitscreen
             CopyTrackerSettings(p1.Tracker, p2.Tracker);
             p2.Renderer = this.AddHelper<PostProcessV2_Handler>(holder, "Player 2 Renderer");
             CopyRendererSettings(p1.Renderer, p2.Renderer, p2);
+
+            // Assists: player 2's own copy reads player 2's assist settings (PLAN.md 3.8). The world-wide ones are
+            // copied over from player 1's every frame (SharedAssistFields).
+            p1.Assists = MonoSingleton<AssistController>.Instance;
+            if (p1.Assists != null)
+            {
+                p2.Assists = this.AddHelper<AssistController>(holder, "Player 2 Assists");
+                p2.Assists.punchAssistFrames = p1.Assists.punchAssistFrames;
+            }
 
             // The controller weapon wheel sits on the shared full-screen overlay; player 2 gets a copy beside it
             // (placed in their half by SplitView). Active before waking, so its Start hides it on the first frame
@@ -195,6 +207,10 @@ namespace UltrakillSplitscreen
             perPlayer[typeof(InputManager)] = new MonoSingleton[] { p1.Input, p2.Input };
             perPlayer[typeof(PlayerTracker)] = new MonoSingleton[] { p1.Tracker, p2.Tracker };
             perPlayer[typeof(PostProcessV2_Handler)] = new MonoSingleton[] { p1.Renderer, p2.Renderer };
+            if (p2.Assists != null)
+            {
+                perPlayer[typeof(AssistController)] = new MonoSingleton[] { p1.Assists, p2.Assists };
+            }
             if (p2.Wheel != null)
             {
                 perPlayer[typeof(WeaponWheel)] = new MonoSingleton[] { p1.Wheel, p2.Wheel };
@@ -211,7 +227,7 @@ namespace UltrakillSplitscreen
             int previous = PlayerContext.Enter(PlayerContext.P2);
             try
             {
-                foreach (Component helper in new Component[] { p2.Input, p2.Tracker, p2.Renderer })
+                foreach (Component helper in new Component[] { p2.Input, p2.Tracker, p2.Renderer, p2.Assists }.Where(h => h != null))
                 {
                     Owners.Mark(helper.gameObject, PlayerContext.P2);
                     helper.transform.SetParent(null, false);
@@ -236,6 +252,14 @@ namespace UltrakillSplitscreen
             UnityEngine.Object.Destroy(holder);
 
             RestoreHijackedSingletons(before, p2Root);
+
+            // Player 1's helpers live on shared objects; tag just those components, so per-player setting changes
+            // and calls reach them as player 1's.
+            foreach (Component helper in new Component[] { p1.Input, p1.Tracker, p1.Renderer, p1.Assists })
+            {
+                Owners.SetComponentOwner(helper, PlayerContext.P1);
+            }
+            SplitSettings.LoadPlayer2Bindings(p2.Input);
             Physics.IgnoreCollision(p1Movement.GetComponent<Collider>(), p2.Movement.GetComponent<Collider>(), true);
             IgnoreCollisionsBetween(p1Root, p2Root);
 
@@ -342,6 +366,18 @@ namespace UltrakillSplitscreen
             {
                 PlayerContext.Exit(previous);
             }
+        }
+
+        /// <summary>World-wide assists (game speed, boss difficulty override, cheats) are the same for both players.</summary>
+        public void SyncSharedAssists()
+        {
+            if (this.P1.Assists == null || this.P2.Assists == null)
+            {
+                return;
+            }
+            this.P2.Assists.gameSpeed = this.P1.Assists.gameSpeed;
+            this.P2.Assists.difficultyOverride = this.P1.Assists.difficultyOverride;
+            this.P2.Assists.cheatsEnabled = this.P1.Assists.cheatsEnabled;
         }
 
         private T AddHelper<T>(GameObject holder, string name) where T : MonoBehaviour

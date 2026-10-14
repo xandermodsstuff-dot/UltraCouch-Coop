@@ -39,7 +39,8 @@ namespace UltrakillSplitscreen
             }
             SplitInput.SetLastButtonDevice(slot, device);
             InputManager manager = SplitInput.ManagerFor(slot);
-            if (manager != null && manager.IsRebinding && device is Gamepad)
+            // The game cancels a (keyboard) rebind when a gamepad button is pressed; player 2 rebinds with theirs.
+            if (manager != null && manager.IsRebinding && device is Gamepad && slot != PlayerContext.P2)
             {
                 manager.CancelRebinding();
             }

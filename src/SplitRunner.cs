@@ -74,11 +74,11 @@ namespace UltrakillSplitscreen
 
         private void Update()
         {
-            // Every wrapped method switches back when it ends, so between frames player 1 must be current.
-            if (PlayerContext.Active && PlayerContext.Current != PlayerContext.P1)
+            // Every wrapped method switches back when it ends, so between frames the baseline player must be current.
+            if (PlayerContext.Active && PlayerContext.Current != PlayerContext.Baseline)
             {
-                Plugin.Log.LogWarning("Current player was left on player 2 between frames; switching back");
-                PlayerContext.Exit(PlayerContext.P1);
+                Plugin.Log.LogWarning($"Current player was left on player {PlayerContext.Current + 1} between frames; switching back");
+                PlayerContext.Exit(PlayerContext.Baseline);
             }
         }
 
@@ -98,6 +98,7 @@ namespace UltrakillSplitscreen
             session.Overlay?.Update();
             ViewIsolation.Tick(session);
             session.CatchUpActivation();
+            session.SyncSharedAssists();
             if (Time.frameCount % 120 == 0)
             {
                 ContextPatcher.SweepLateTypes(session.P2.Root);

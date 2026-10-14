@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using UnityEngine;
 
@@ -84,7 +85,8 @@ namespace UltrakillSplitscreen
                 // get <player> <ComponentType> <field or property>: reads a value from that player's component.
                 PlayerRig rig = SplitSession.Current?.Rigs[int.Parse(args[0]) - 1] ?? throw new InvalidOperationException("not split");
                 Type type = typeof(NewMovement).Assembly.GetType(args[1]) ?? throw new ArgumentException("no type " + args[1]);
-                Component component = rig.Root.GetComponentInChildren(type, true);
+                Component component = rig.Root.GetComponentInChildren(type, true)
+                    ?? new Component[] { rig.Input, rig.Tracker, rig.Renderer, rig.Assists, rig.Wheel }.FirstOrDefault(h => h != null && type.IsInstanceOfType(h));
                 if (component == null)
                 {
                     throw new ArgumentException($"player {args[0]} has no {args[1]}");
@@ -111,6 +113,178 @@ namespace UltrakillSplitscreen
                     components = string.Join(",", l.GetComponents<Component>().Select(c => c.GetType().Name)),
                 }).Take(int.Parse(args.Length > 0 ? args[0] : "40")).ToArray());
             DevBridge.Register("screenfx", args => SplitShaderGlobals.Describe());
+            DevBridge.Register("pref", args =>
+            {
+                // pref <float|bool|int> <key> [local]: the setting as each player's code reads it.
+                bool local = args.Length > 2 && args[2] == "local";
+                return Enumerable.Range(0, 2).Select(slot =>
+                {
+                    int previous = PlayerContext.Enter(slot);
+                    try
+                    {
+                        return ReadPref(args[0], args[1], local);
+                    }
+                    finally
+                    {
+                        PlayerContext.Exit(previous);
+                    }
+                }).ToArray();
+            });
+            DevBridge.Register("menuset", args =>
+            {
+                // menuset <float|bool|int> <key> <value> [local]: changes a setting the way a settings-page item does,
+                // as whoever shared code acts for right now (the pause menu's owner while paused).
+                bool local = args.Length > 3 && args[3] == "local";
+                PrefsManager prefs = MonoSingleton<PrefsManager>.Instance;
+                switch (args[0])
+                {
+                    case "float":
+                        if (local) { prefs.SetFloatLocal(args[1], float.Parse(args[2])); } else { prefs.SetFloat(args[1], float.Parse(args[2])); }
+                        break;
+                    case "bool":
+                        if (local) { prefs.SetBoolLocal(args[1], bool.Parse(args[2])); } else { prefs.SetBool(args[1], bool.Parse(args[2])); }
+                        break;
+                    default:
+                        if (local) { prefs.SetIntLocal(args[1], int.Parse(args[2])); } else { prefs.SetInt(args[1], int.Parse(args[2])); }
+                        break;
+                }
+                return new { asPlayer = PlayerContext.Current + 1, now = ReadPref(args[0], args[1], local) };
+            });
+            DevBridge.Register("menuvalue", args =>
+            {
+                // menuvalue <key>: what the settings page shows for a setting right now (opens the options menu, as a
+                // player would, so its pages exist).
+                MonoSingleton<OptionsManager>.Instance.OpenOptions();
+                Transform pages = SplitSession.Current?.Overlay?.Shared?.transform.Find("OptionsMenu/Pages");
+                if (pages != null)
+                {
+                    foreach (Transform page in pages)
+                    {
+                        bool was = page.gameObject.activeSelf;
+                        page.gameObject.SetActive(true);
+                        page.gameObject.SetActive(was);
+                    }
+                }
+                MonoSingleton<OptionsManager>.Instance.CloseOptions();
+                foreach (SettingsMenu.Components.SettingsItemBuilder item in Resources.FindObjectsOfTypeAll<SettingsMenu.Components.SettingsItemBuilder>())
+                {
+                    if (item == null || !item.gameObject.scene.IsValid() || item.asset == null || item.asset.preferenceKey.key != args[0])
+                    {
+                        continue;
+                    }
+                    UnityEngine.UI.Slider slider = item.GetComponentInChildren<UnityEngine.UI.Slider>(true);
+                    UnityEngine.UI.Toggle toggle = item.GetComponentInChildren<UnityEngine.UI.Toggle>(true);
+                    return slider != null ? (object)slider.value : toggle != null ? (object)toggle.isOn : "no control";
+                }
+                return "not on any page";
+            });
+            DevBridge.Register("paused", args =>
+            {
+                OptionsManager options = MonoSingleton<OptionsManager>.Instance;
+                SplitSession session = SplitSession.Current;
+                Canvas shared = session?.Overlay?.Shared;
+                return new
+                {
+                    options.paused,
+                    owner = SplitMenu.Owner + 1,
+                    baseline = PlayerContext.Baseline + 1,
+                    current = PlayerContext.Current + 1,
+                    p1Moving = session?.P1.Movement.enabled,
+                    p2Moving = session?.P2.Movement.enabled,
+                    p1Camera = session?.P1.CameraController.activated,
+                    p2Camera = session?.P2.CameraController.activated,
+                    pauseTitle = shared?.transform.Find("PauseMenu/Text")?.GetComponent<TMPro.TMP_Text>()?.text,
+                    optionsTitle = shared?.transform.Find("OptionsMenu/Text")?.GetComponent<TMPro.TMP_Text>()?.text,
+                };
+            });
+            DevBridge.Register("rebind2", args =>
+            {
+                // rebind2 <action> <controlPath> | rebind2 reset: changes player 2's controller binding for an action
+                // (as the controls page would) and saves player 2's layout.
+                InputManager manager = SplitSession.Current?.P2.Input ?? throw new InvalidOperationException("not split");
+                int previous = PlayerContext.Enter(PlayerContext.P2);
+                try
+                {
+                    if (args[0] == "reset")
+                    {
+                        manager.ResetToDefault();
+                    }
+                    else
+                    {
+                        UnityEngine.InputSystem.InputAction action = manager.InputSource.Actions.asset.FindAction(args[0], true);
+                        string group = manager.InputSource.Actions.GamepadScheme.bindingGroup;
+                        int index = action.bindings.ToList().FindIndex(b => b.groups != null && b.groups.Contains(group) && !b.isComposite && !b.isPartOfComposite);
+                        UnityEngine.InputSystem.InputActionSetupExtensions.ChangeBinding(action, index).WithPath(args[1]);
+                    }
+                    manager.SaveBindings(manager.InputSource.Actions.asset);
+                }
+                finally
+                {
+                    PlayerContext.Exit(previous);
+                }
+                return manager.InputSource.Actions.asset.FindAction(args[0] == "reset" ? "Jump" : args[0]).bindings.Select(b => b.effectivePath).ToArray();
+            });
+            DevBridge.Register("controlsrows", args =>
+            {
+                // controlsrows open: opens the options menu's Controls tab as the current owner (like clicking it).
+                // controlsrows read: next frame (the page swaps its rows within a frame), lists rows and closes.
+                Transform shared = SplitSession.Current?.Overlay?.Shared?.transform;
+                ControlsOptions page = Resources.FindObjectsOfTypeAll<ControlsOptions>().FirstOrDefault(c => c.gameObject.scene.IsValid() && shared != null && c.transform.IsChildOf(shared));
+                if (page == null)
+                {
+                    return "no controls page";
+                }
+                if (args.Length == 0 || args[0] == "open")
+                {
+                    MonoSingleton<OptionsManager>.Instance.OpenOptions();
+                    ControlsTabOpened.Clear();
+                    for (Transform t = page.transform; t != null && t != shared; t = t.parent)
+                    {
+                        if (!t.gameObject.activeSelf)
+                        {
+                            ControlsTabOpened.Add(t.gameObject);
+                            t.gameObject.SetActive(true);
+                        }
+                    }
+                    if (!ControlsTabOpened.Contains(page.gameObject))
+                    {
+                        page.gameObject.SetActive(false);
+                        page.gameObject.SetActive(true);
+                    }
+                    return "opened";
+                }
+                string[] rows = page.GetComponentsInChildren<ControlsOptionsKey>(true)
+                    .Select(k => k.actionText.text + ": " + string.Join(" | ", k.GetComponentsInChildren<TMPro.TextMeshProUGUI>(true).Where(t => t != k.actionText).Select(t => t.text)))
+                    .Take(8).ToArray();
+                foreach (GameObject go in ControlsTabOpened)
+                {
+                    go.SetActive(false);
+                }
+                MonoSingleton<OptionsManager>.Instance.CloseOptions();
+                return rows;
+            });
+            DevBridge.Register("uimodule", args =>
+            {
+                // uimodule: which controls the menus' input module listens to.
+                UnityEngine.InputSystem.UI.InputSystemUIInputModule module = UnityEngine.Object.FindObjectOfType<UnityEngine.InputSystem.UI.InputSystemUIInputModule>();
+                if (module == null)
+                {
+                    return "none";
+                }
+                UnityEngine.InputSystem.InputActionAsset asset = module.actionsAsset;
+                SplitSession session = SplitSession.Current;
+                return new
+                {
+                    asset = asset != null ? asset.name : null,
+                    assetId = asset != null ? asset.GetInstanceID() : 0,
+                    isPlayer1Controls = session != null && session.P1.Input.InputSource.Actions.asset == asset,
+                    isPlayer2Controls = session != null && session.P2.Input.InputSource.Actions.asset == asset,
+                    isGameControls = MonoSingleton<InputManager>.Instance != null && MonoSingleton<InputManager>.Instance.InputSource.Actions.asset == asset,
+                    move = module.move?.action?.name + ": " + string.Join(", ", module.move?.action?.controls.Select(c => c.path) ?? new string[0]),
+                    submit = module.submit?.action?.name + ": " + string.Join(", ", module.submit?.action?.controls.Select(c => c.path) ?? new string[0]),
+                    point = module.point?.action?.name,
+                };
+            });
             DevBridge.Register("hidehud", args =>
             {
                 // hidehud true|false: what the level end does to the HUD (StatsManager.HideShit / UnhideShit).
@@ -288,6 +462,22 @@ namespace UltrakillSplitscreen
                     cameraActivated = rig.CameraController && rig.CameraController.activated,
                 }).ToArray(),
             };
+        }
+
+        private static readonly List<GameObject> ControlsTabOpened = new List<GameObject>();
+
+        private static object ReadPref(string type, string key, bool local)
+        {
+            PrefsManager prefs = MonoSingleton<PrefsManager>.Instance;
+            switch (type)
+            {
+                case "float":
+                    return local ? prefs.GetFloatLocal(key) : prefs.GetFloat(key);
+                case "bool":
+                    return local ? prefs.GetBoolLocal(key) : prefs.GetBool(key);
+                default:
+                    return local ? prefs.GetIntLocal(key) : prefs.GetInt(key);
+            }
         }
 
         private static PlayerRig Rig(string player)

@@ -141,14 +141,16 @@ namespace UltrakillSplitscreen
             {
                 return pause.WasPerformedThisFrame;
             }
+            // While paused, only the player who opened the menu can close it (and its sub-menus).
             foreach (PlayerRig rig in session.Rigs)
             {
-                if (rig?.Input != null && rig.Input.InputSource != null && rig.Input.InputSource.Pause.WasPerformedThisFrame)
+                if (rig?.Input != null && rig.Input.InputSource != null && rig.Input.InputSource.Pause.WasPerformedThisFrame && SplitMenu.OwnerOnly(rig.Slot))
                 {
+                    SplitMenu.NotePausePressed(rig.Slot);
                     return true;
                 }
             }
-            return pause.WasPerformedThisFrame;
+            return false;
         }
     }
 }

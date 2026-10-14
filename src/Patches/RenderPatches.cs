@@ -58,13 +58,21 @@ namespace UltrakillSplitscreen
         }
     }
 
-    /// <summary>Player 2's input manager must never write the game's Binds.json (PLAN.md 3.15).</summary>
+    /// <summary>
+    /// Player 2's input manager must never write the game's Binds.json (PLAN.md 3.15); player 2's controller layout
+    /// goes to player 2's own file instead.
+    /// </summary>
     [HarmonyPatch(typeof(InputManager), nameof(InputManager.SaveBindings))]
     internal static class InputManagerSavePatch
     {
         private static bool Prefix(InputManager __instance)
         {
-            return Owners.Of(__instance) != PlayerContext.P2;
+            if (Owners.Of(__instance) != PlayerContext.P2)
+            {
+                return true;
+            }
+            SplitSettings.SavePlayer2Bindings(__instance);
+            return false;
         }
     }
 }
