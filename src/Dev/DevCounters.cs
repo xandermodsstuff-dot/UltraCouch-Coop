@@ -26,6 +26,13 @@ namespace UltrakillSplitscreen
             Count(typeof(Railcannon), "Shoot", "shoot");
             Count(typeof(Punch), "PunchStart", "punch");
             Count(typeof(GunControl), "SwitchWeapon", "switchWeapon");
+            Count(typeof(Revolver), "ThrowCoin", "coin");
+            Count(typeof(Shotgun), "Pump", "pump");
+            Count(typeof(ShotgunHammer), "Pump", "pump");
+            Count(typeof(Nailgun), "ShootMagnet", "magnet");
+            Count(typeof(RocketLauncher), "FreezeRockets", "freeze");
+            Count(typeof(RocketLauncher), "ShootCannonball", "cannonball");
+            Count(typeof(FistControl), "ArmChange", "armChange");
             DevBridge.Register("counts", args =>
             {
                 Dictionary<string, int[]> copy = new Dictionary<string, int[]>();

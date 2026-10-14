@@ -32,8 +32,18 @@ namespace UltrakillSplitscreen
         private static readonly Dictionary<Type, FieldInfo> IteratorThis = new Dictionary<Type, FieldInfo>();
         private static readonly Assembly GameAssembly = typeof(NewMovement).Assembly;
 
+        /// <summary>Physics messages: the other object in the touch decides the player when it's someone's V1.</summary>
+        private static readonly HashSet<string> PhysicsMessages = new HashSet<string>
+        {
+            "OnTriggerEnter", "OnTriggerStay", "OnTriggerExit", "OnCollisionEnter", "OnCollisionStay", "OnCollisionExit",
+            "OnParticleCollision",
+        };
+
+        private static readonly HashSet<int> CheckedPrefabs = new HashSet<int>();
+
         private static HarmonyMethod prefix;
         private static HarmonyMethod iteratorPrefix;
+        private static HarmonyMethod physicsPrefix;
         private static HarmonyMethod finalizer;
 
         public static int MethodCount => PatchedMethods.Count;
@@ -97,6 +107,7 @@ namespace UltrakillSplitscreen
         {
             prefix = prefix ?? new HarmonyMethod(typeof(ContextPatcher), nameof(Prefix));
             iteratorPrefix = iteratorPrefix ?? new HarmonyMethod(typeof(ContextPatcher), nameof(IteratorPrefix));
+            physicsPrefix = physicsPrefix ?? new HarmonyMethod(typeof(ContextPatcher), nameof(PhysicsPrefix));
             finalizer = finalizer ?? new HarmonyMethod(typeof(ContextPatcher), nameof(Finalizer));
 
             Stopwatch watch = Stopwatch.StartNew();
@@ -127,7 +138,8 @@ namespace UltrakillSplitscreen
             {
                 if (ShouldWrap(method))
                 {
-                    Wrap(method, prefix);
+                    bool physics = PhysicsMessages.Contains(method.Name) && method.GetParameters().Length == 1;
+                    Wrap(method, physics ? physicsPrefix : prefix);
                 }
             }
             // Coroutines run later from Unity's scheduler, outside the method that started them.
@@ -192,6 +204,55 @@ namespace UltrakillSplitscreen
             if (PlayerContext.Active)
             {
                 PlayerContext.Enter(Owners.Of(__instance));
+            }
+        }
+
+        /// <summary>
+        /// Trigger and collision callbacks (PLAN.md section 2). A player's own parts always act for that player.
+        /// Anything else that touches a player's V1 (a hurt zone, an explosion, blood, a rocket being ridden)
+        /// acts for the player it touched. Otherwise it acts for whoever spawned it.
+        /// </summary>
+        private static void PhysicsPrefix(Component __instance, object __0, out int __state)
+        {
+            __state = PlayerContext.Current;
+            if (!PlayerContext.Active)
+            {
+                return;
+            }
+            int slot = Owners.BodyOf(__instance);
+            if (slot < 0)
+            {
+                Component other = __0 as Component ?? (__0 as Collision)?.collider ?? (Component)(__0 as GameObject)?.transform;
+                slot = Owners.BodyOf(other);
+            }
+            if (slot < 0)
+            {
+                slot = Owners.Of(__instance);
+            }
+            PlayerContext.Enter(slot);
+        }
+
+        /// <summary>
+        /// Wraps the component types of something player 2 just spawned (a bullet, coin, rocket...), before its
+        /// first frame. Each prefab is only scanned once.
+        /// </summary>
+        public static void EnsureTypesForSpawn(UnityEngine.Object original, GameObject spawned)
+        {
+            if (original != null && !CheckedPrefabs.Add(original.GetInstanceID()))
+            {
+                return;
+            }
+            List<Type> fresh = new List<Type>();
+            foreach (MonoBehaviour behaviour in spawned.GetComponentsInChildren<MonoBehaviour>(true))
+            {
+                if (behaviour != null && behaviour.GetType().Assembly == GameAssembly && !PatchedTypes.Contains(behaviour.GetType()))
+                {
+                    fresh.Add(behaviour.GetType());
+                }
+            }
+            if (fresh.Count > 0)
+            {
+                PatchTypes(fresh.Distinct());
             }
         }
 

@@ -59,6 +59,18 @@ namespace UltrakillSplitscreen
                     go.layer = Player2Layer;
                 }
             }
+            // Weapon lights that light only the gun layer (the railcannon's charge glow) must light player 2's gun.
+            foreach (Light light in root.GetComponentsInChildren<Light>(true))
+            {
+                if (light.cullingMask == 1 << alwaysOnTop)
+                {
+                    light.cullingMask = 1 << Player2Layer;
+                }
+                else if ((light.cullingMask & (1 << alwaysOnTop)) != 0)
+                {
+                    light.cullingMask |= 1 << Player2Layer;
+                }
+            }
         }
     }
 }

@@ -54,7 +54,53 @@ namespace UltrakillSplitscreen
                 rig.VirtualCamera.rect = rect;
                 rig.MainCamera.aspect = aspect;
                 rig.HudCamera.aspect = aspect;
+                PlaceOnOverlay(rig.Wheel, rect);
             }
+        }
+
+        private struct OverlayLayout
+        {
+            public Vector2 AnchorMin;
+            public Vector2 AnchorMax;
+            public Vector3 Scale;
+        }
+
+        private static readonly System.Collections.Generic.Dictionary<int, OverlayLayout> OriginalLayouts =
+            new System.Collections.Generic.Dictionary<int, OverlayLayout>();
+
+        /// <summary>
+        /// Centres a full-screen overlay element (like the weapon wheel) on a player's half, shrunk to fit it.
+        /// </summary>
+        private static void PlaceOnOverlay(Component element, Rect rect)
+        {
+            if (element == null || !(element.transform is RectTransform rt))
+            {
+                return;
+            }
+            int id = rt.GetInstanceID();
+            if (!OriginalLayouts.TryGetValue(id, out OverlayLayout original))
+            {
+                original = new OverlayLayout { AnchorMin = rt.anchorMin, AnchorMax = rt.anchorMax, Scale = rt.localScale };
+                OriginalLayouts[id] = original;
+            }
+            Vector2 centre = rect.center;
+            Vector2 offset = centre - new Vector2(0.5f, 0.5f);
+            rt.anchorMin = original.AnchorMin + offset;
+            rt.anchorMax = original.AnchorMax + offset;
+            float fit = Mathf.Min(1f, Mathf.Min(rect.width * Screen.width, rect.height * Screen.height) / Mathf.Max(1f, Screen.height));
+            rt.localScale = original.Scale * fit;
+        }
+
+        private static void RestoreOverlay(Component element)
+        {
+            if (element == null || !(element.transform is RectTransform rt) || !OriginalLayouts.TryGetValue(rt.GetInstanceID(), out OverlayLayout original))
+            {
+                return;
+            }
+            rt.anchorMin = original.AnchorMin;
+            rt.anchorMax = original.AnchorMax;
+            rt.localScale = original.Scale;
+            OriginalLayouts.Remove(rt.GetInstanceID());
         }
 
         private static SplitSession fovSession;
@@ -131,6 +177,7 @@ namespace UltrakillSplitscreen
             rig.VirtualCamera.rect = new Rect(0f, 0f, 1f, 1f);
             rig.MainCamera.ResetAspect();
             rig.HudCamera.ResetAspect();
+            RestoreOverlay(rig.Wheel);
         }
     }
 }

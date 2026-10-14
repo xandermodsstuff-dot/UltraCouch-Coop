@@ -28,7 +28,28 @@ namespace UltrakillSplitscreen
             // Leaderboards and Steam stats are blocked for as long as the mod is loaded, whatever else fails.
             ScoreBlock.Apply(Harmony);
 
-            Harmony.PatchAll(typeof(Plugin).Assembly);
+            // One patch class at a time, so a game update that breaks one patch doesn't stop the rest.
+            int failed = 0;
+            foreach (System.Type type in AccessTools.GetTypesFromAssembly(typeof(Plugin).Assembly))
+            {
+                if (!type.IsDefined(typeof(HarmonyPatch), true))
+                {
+                    continue;
+                }
+                try
+                {
+                    Harmony.CreateClassProcessor(type).Patch();
+                }
+                catch (System.Exception e)
+                {
+                    failed++;
+                    Log.LogError($"Patch {type.Name} failed: {e.GetBaseException().Message}");
+                }
+            }
+            if (failed > 0)
+            {
+                Log.LogError($"{failed} patch group(s) failed; split-screen may misbehave on this game version");
+            }
 
             // BepInEx's own manager object isn't guaranteed to survive scene loads, so the mod keeps its own.
             GameObject runner = new GameObject("UltrakillSplitscreen");

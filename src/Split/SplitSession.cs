@@ -21,6 +21,7 @@ namespace UltrakillSplitscreen
         public InputManager Input;
         public PlayerTracker Tracker;
         public PostProcessV2_Handler Renderer;
+        public WeaponWheel Wheel;
     }
 
     /// <summary>
@@ -66,10 +67,12 @@ namespace UltrakillSplitscreen
                 return;
             }
             SplitInput.End();
+            BodyVisibility.End();
             PlayerContext.End();
             Owners.Clear();
             SplitView.EndFov();
             SplitView.Reset(Current.P1);
+            PlayerStore.FlushAll();
             foreach (GameObject go in Current.ownedObjects)
             {
                 if (go != null)
@@ -125,8 +128,26 @@ namespace UltrakillSplitscreen
             p2.Renderer = this.AddHelper<PostProcessV2_Handler>(holder, "Player 2 Renderer");
             CopyRendererSettings(p1.Renderer, p2.Renderer, p2);
 
-            Owners.Mark(p1Root, PlayerContext.P1);
-            Owners.Mark(p2Root, PlayerContext.P2);
+            // The controller weapon wheel sits on the shared full-screen overlay; player 2 gets a copy beside it
+            // (placed in their half by SplitView). Active before waking, so its Start hides it on the first frame
+            // exactly as the original's does.
+            p1.Wheel = Resources.FindObjectsOfTypeAll<WeaponWheel>().FirstOrDefault(w => w.gameObject.scene == scene);
+            GameObject p2WheelObject = null;
+            if (p1.Wheel != null)
+            {
+                p2WheelObject = UnityEngine.Object.Instantiate(p1.Wheel.gameObject, holder.transform);
+                p2WheelObject.name = p1.Wheel.name + " (Player 2)";
+                p2WheelObject.SetActive(true);
+                p2.Wheel = p2WheelObject.GetComponent<WeaponWheel>();
+                Owners.Mark(p2WheelObject, PlayerContext.P2);
+            }
+            else
+            {
+                Plugin.Log.LogWarning("No weapon wheel in this level; player 2 won't have one");
+            }
+
+            Owners.Mark(p1Root, PlayerContext.P1, body: true);
+            Owners.Mark(p2Root, PlayerContext.P2, body: true);
             this.Rigs[0] = p1;
             this.Rigs[1] = p2;
 
@@ -150,6 +171,10 @@ namespace UltrakillSplitscreen
             perPlayer[typeof(InputManager)] = new MonoSingleton[] { p1.Input, p2.Input };
             perPlayer[typeof(PlayerTracker)] = new MonoSingleton[] { p1.Tracker, p2.Tracker };
             perPlayer[typeof(PostProcessV2_Handler)] = new MonoSingleton[] { p1.Renderer, p2.Renderer };
+            if (p2.Wheel != null)
+            {
+                perPlayer[typeof(WeaponWheel)] = new MonoSingleton[] { p1.Wheel, p2.Wheel };
+            }
 
             ContextPatcher.PatchTypesUnder(p1Root, p2Root, holder);
             ContextPatcher.PatchTypes(perPlayer.Keys);
@@ -169,6 +194,11 @@ namespace UltrakillSplitscreen
                     this.ownedObjects.Add(helper.gameObject);
                 }
                 p2Root.transform.SetParent(null, true);
+                if (p2WheelObject != null)
+                {
+                    p2WheelObject.transform.SetParent(p1.Wheel.transform.parent, false);
+                    this.ownedObjects.Add(p2WheelObject);
+                }
             }
             finally
             {
@@ -184,6 +214,7 @@ namespace UltrakillSplitscreen
             ViewIsolation.Begin(this);
             SplitView.BeginFov(this);
             SplitInput.Begin(this);
+            BodyVisibility.Begin(this);
 
             Plugin.Log.LogInfo($"Split-screen started in {SceneHelper.CurrentScene}: {perPlayer.Count} per-player singletons ({string.Join(", ", perPlayer.Keys.Select(t => t.Name))})");
         }

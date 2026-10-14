@@ -101,6 +101,10 @@ namespace UltrakillSplitscreen
             {
                 ContextPatcher.SweepLateTypes(session.P2.Root);
             }
+            if (Time.frameCount % 600 == 0)
+            {
+                PlayerStore.FlushAll();
+            }
         }
     }
 }

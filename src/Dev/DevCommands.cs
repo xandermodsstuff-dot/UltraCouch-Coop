@@ -98,15 +98,45 @@ namespace UltrakillSplitscreen
                 MonoSingleton instance = MonoSingleton.GetInstance(type) ?? throw new ArgumentException("no instance of " + args[0]);
                 return Read(instance, args[1]);
             });
+            DevBridge.Register("lights", args => UnityEngine.Object.FindObjectsOfType<Light>(true)
+                .Where(l => (l.cullingMask & (1 << 13)) != 0 || (l.cullingMask & (1 << 3)) != 0)
+                .Select(l => new
+                {
+                    path = Dump.PathOf(l.transform),
+                    on = l.isActiveAndEnabled,
+                    type = l.type.ToString(),
+                    lightsGun = (l.cullingMask & (1 << 13)) != 0,
+                    lightsLayer3 = (l.cullingMask & (1 << 3)) != 0,
+                    mask = l.cullingMask.ToString("X"),
+                    components = string.Join(",", l.GetComponents<Component>().Select(c => c.GetType().Name)),
+                }).Take(int.Parse(args.Length > 0 ? args[0] : "40")).ToArray());
+            DevBridge.Register("memory", args =>
+            {
+                // memory: the remembered weapon/arm in the game's prefs (registry) next to player 2's own copy.
+                string[] keys = { "CurSlo", "CurVar", "LasSlo", "LasVar", "CurArm" };
+                return keys.ToDictionary(k => k, k => new
+                {
+                    game = PlayerPrefs.GetInt(k, -1),
+                    player2 = PlayerStore.For(PlayerContext.P2).GetInt(k, -1),
+                });
+            });
+            DevBridge.Register("spawned", args =>
+            {
+                // spawned <ComponentType>: objects of that type outside the players' own trees, with their owner.
+                Type type = typeof(NewMovement).Assembly.GetType(args[0]) ?? throw new ArgumentException("no type " + args[0]);
+                return UnityEngine.Object.FindObjectsOfType(type).OfType<Component>()
+                    .Where(c => Owners.BodyOf(c) < 0)
+                    .Select(c => new { path = Dump.PathOf(c.transform), owner = Owners.Of(c) + 1, position = c.transform.position.ToString("F1"), id = c.GetInstanceID() }).ToArray();
+            });
             DevBridge.Register("weapon", args =>
             {
-                // weapon <player> <slot>: switches that player to a weapon slot (0 = revolver), as that player.
+                // weapon <player> <slot> [variation]: switches that player to a weapon slot (1 = revolvers, 2 = shotguns...), as that player.
                 PlayerRig rig = SplitSession.Current?.Rigs[int.Parse(args[0]) - 1] ?? throw new InvalidOperationException("not split");
                 GunControl gc = rig.Root.GetComponentInChildren<GunControl>(true);
                 int previous = PlayerContext.Enter(rig.Slot);
                 try
                 {
-                    gc.SwitchWeapon(int.Parse(args[1]));
+                    gc.SwitchWeapon(int.Parse(args[1]), args.Length > 2 ? int.Parse(args[2]) : (int?)null);
                 }
                 finally
                 {
@@ -204,7 +234,7 @@ namespace UltrakillSplitscreen
                 HarmonyLib.Traverse traverse = HarmonyLib.Traverse.Create(value);
                 value = traverse.Field(member).FieldExists() ? traverse.Field(member).GetValue() : traverse.Property(member).GetValue();
             }
-            return value is UnityEngine.Object o ? (o ? o.name : "null") : value?.ToString();
+            return value is Component c ? (c ? Dump.PathOf(c.transform) : "null") : value is GameObject g ? (g ? Dump.PathOf(g.transform) : "null") : value is UnityEngine.Object o ? (o ? o.name : "null") : value?.ToString();
         }
 
         private static string Name(Component c)

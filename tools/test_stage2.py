@@ -124,9 +124,9 @@ def main():
     c6 = counts()
     check("B slides player 2 only", delta(c5, c6, "slide") == [0, 1], str(delta(c5, c6, "slide")))
 
-    # Both on the revolver (slot 0) so one press is one shot.
-    ok("weapon 1 0")
-    ok("weapon 2 0")
+    # Both on the revolver (slot 1) so one press is one shot.
+    ok("weapon 1 1")
+    ok("weapon 2 1")
     time.sleep(1.0)
     c6 = counts()
     ok("click left 100")
