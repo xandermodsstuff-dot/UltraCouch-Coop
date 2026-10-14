@@ -41,6 +41,19 @@ namespace UltrakillSplitscreen
 
         private static readonly HashSet<int> CheckedPrefabs = new HashSet<int>();
 
+        /// <summary>
+        /// A player's "API": other code calls these directly on a specific player (an enemy calling GetHurt, blood
+        /// calling GetHealth, the level calling Respawn). Every method of these types runs as the player it belongs
+        /// to, however many parameters it has, so player 2 being hurt from player 1's context still updates player
+        /// 2's style meter, HUD and charges.
+        /// </summary>
+        private static readonly HashSet<Type> FullApiTypes = new HashSet<Type>
+        {
+            typeof(NewMovement), typeof(StyleHUD), typeof(StyleCalculator), typeof(WeaponCharges), typeof(PowerUpMeter),
+            typeof(GunControl), typeof(FistControl), typeof(HookArm), typeof(CameraController), typeof(PlayerTracker),
+            typeof(HealthBar), typeof(StaminaMeter), typeof(WeaponHUD), typeof(RailcannonMeter),
+        };
+
         private static HarmonyMethod prefix;
         private static HarmonyMethod iteratorPrefix;
         private static HarmonyMethod physicsPrefix;
@@ -177,6 +190,10 @@ namespace UltrakillSplitscreen
             if (method.Name.StartsWith("<", StringComparison.Ordinal))
             {
                 return false;
+            }
+            if (FullApiTypes.Contains(method.DeclaringType))
+            {
+                return true;
             }
             ParameterInfo[] parameters = method.GetParameters();
             return parameters.Length <= 1 && parameters.All(p => !p.ParameterType.IsByRef && !p.IsOut);

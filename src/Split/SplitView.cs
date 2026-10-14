@@ -153,11 +153,16 @@ namespace UltrakillSplitscreen
             }
         }
 
+        /// <summary>
+        /// Only the world camera. The HUD camera keeps its own field of view: cropping it would cut the 3D HUD
+        /// (health, stamina) off the bottom of a top-and-bottom half. On a wide half the game lays the HUD out
+        /// as it does on an ultrawide screen.
+        /// </summary>
         private static bool IsPlayerCamera(Camera cam, out int slot)
         {
             foreach (PlayerRig rig in fovSession.Rigs)
             {
-                if (rig != null && (cam == rig.MainCamera || cam == rig.HudCamera))
+                if (rig != null && cam == rig.MainCamera)
                 {
                     slot = rig.Slot;
                     return true;

@@ -110,6 +110,71 @@ namespace UltrakillSplitscreen
                     mask = l.cullingMask.ToString("X"),
                     components = string.Join(",", l.GetComponents<Component>().Select(c => c.GetType().Name)),
                 }).Take(int.Parse(args.Length > 0 ? args[0] : "40")).ToArray());
+            DevBridge.Register("screenfx", args => SplitShaderGlobals.Describe());
+            DevBridge.Register("hidehud", args =>
+            {
+                // hidehud true|false: what the level end does to the HUD (StatsManager.HideShit / UnhideShit).
+                if (bool.Parse(args[0]))
+                {
+                    MonoSingleton<StatsManager>.Instance.HideShit();
+                }
+                else
+                {
+                    MonoSingleton<StatsManager>.Instance.UnhideShit();
+                }
+                SplitSession session = SplitSession.Current;
+                return session?.Overlay == null ? null : new
+                {
+                    p1Crosshair = session.Overlay.Roots[0].transform.Find("Half/Crosshair Filler")?.gameObject.activeSelf,
+                    p2Crosshair = session.Overlay.Roots[1].transform.Find("Half/Crosshair Filler")?.gameObject.activeSelf,
+                    p1Guns = session.P1.Root.GetComponentsInChildren<HudController>(true).FirstOrDefault(h => !h.altHud)?.gunCanvas.activeSelf,
+                    p2Guns = session.P2.Root.GetComponentsInChildren<HudController>(true).FirstOrDefault(h => !h.altHud)?.gunCanvas.activeSelf,
+                };
+            });
+            DevBridge.Register("hurt", args =>
+            {
+                // hurt <player> <damage>: hurts a player, called from neutral code (as an enemy would).
+                PlayerRig rig = Rig(args[0]);
+                rig.Movement.GetHurt(int.Parse(args[1]), invincible: true);
+                return rig.Movement.hp;
+            });
+            DevBridge.Register("heal", args =>
+            {
+                // heal <player> <hp>: heals a player as blood would.
+                PlayerRig rig = Rig(args[0]);
+                rig.Movement.GetHealth(int.Parse(args[1]), silent: false);
+                return rig.Movement.hp;
+            });
+            DevBridge.Register("spawnenemy", args =>
+            {
+                // spawnenemy <player> <distance> [EnemyType]: copies one of the level's own (sleeping) enemies and
+                // wakes it up that far in front of a player. Default: a Filth.
+                PlayerRig rig = Rig(args[0]);
+                string wanted = args.Length > 2 ? args[2] : "Filth";
+                EnemyIdentifier source = Resources.FindObjectsOfTypeAll<EnemyIdentifier>()
+                    .Where(e => e.gameObject.scene.IsValid() && !e.dead && e.enemyType.ToString() == wanted)
+                    .FirstOrDefault() ?? throw new InvalidOperationException("no " + wanted + " in this level");
+                Transform eye = rig.MainCamera.transform;
+                Vector3 forward = Vector3.ProjectOnPlane(eye.forward, Vector3.up).normalized;
+                Vector3 position = rig.Movement.transform.position + forward * float.Parse(args[1]);
+                GameObject copy = UnityEngine.Object.Instantiate(source.gameObject, position, Quaternion.LookRotation(-forward));
+                copy.SetActive(true);
+                return new { spawned = copy.name, position = position.ToString("F1") };
+            });
+            DevBridge.Register("hitenemy", args =>
+            {
+                // hitenemy <player> <multiplier>: the nearest living enemy takes a hit from that player's current
+                // weapon, delivered from neutral code (like a delayed explosion would).
+                PlayerRig rig = Rig(args[0]);
+                Vector3 from = rig.Movement.transform.position;
+                EnemyIdentifier eid = UnityEngine.Object.FindObjectsOfType<EnemyIdentifier>()
+                    .Where(e => !e.dead)
+                    .OrderBy(e => (e.transform.position - from).sqrMagnitude)
+                    .FirstOrDefault() ?? throw new InvalidOperationException("no living enemies");
+                GameObject weapon = rig.Root.GetComponentInChildren<GunControl>(true).currentWeapon;
+                eid.DeliverDamage(eid.gameObject, Vector3.zero, eid.transform.position, float.Parse(args[1]), false, 0f, weapon);
+                return new { enemy = Dump.PathOf(eid.transform), eid.dead, weapon = weapon ? weapon.name : null };
+            });
             DevBridge.Register("memory", args =>
             {
                 // memory: the remembered weapon/arm in the game's prefs (registry) next to player 2's own copy.
@@ -223,6 +288,11 @@ namespace UltrakillSplitscreen
                     cameraActivated = rig.CameraController && rig.CameraController.activated,
                 }).ToArray(),
             };
+        }
+
+        private static PlayerRig Rig(string player)
+        {
+            return SplitSession.Current?.Rigs[int.Parse(player) - 1] ?? throw new InvalidOperationException("not split");
         }
 
         /// <summary>Reads a field or property path like "pendingVibrations.Count" from an object.</summary>

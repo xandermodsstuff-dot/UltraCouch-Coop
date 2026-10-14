@@ -1,0 +1,70 @@
+using System;
+using HarmonyLib;
+using UnityEngine;
+
+namespace UltrakillSplitscreen
+{
+    /// <summary>
+    /// A hit on an enemy runs as the player whose weapon made it (PLAN.md 3.6). Kills, style points, weapon
+    /// freshness and multikill chains then go to that player's style meter, even when the hit arrives from
+    /// somewhere neutral (a delayed explosion, a chain reaction, a ricochet).
+    /// </summary>
+    [HarmonyPatch(typeof(EnemyIdentifier), nameof(EnemyIdentifier.DeliverDamage))]
+    internal static class DamageOwnerPatch
+    {
+        private static void Prefix(GameObject sourceWeapon, out int __state)
+        {
+            __state = PlayerContext.Current;
+            if (PlayerContext.Active && sourceWeapon != null)
+            {
+                PlayerContext.Enter(Owners.Of(sourceWeapon.transform));
+            }
+        }
+
+        private static Exception Finalizer(Exception __exception, int __state)
+        {
+            PlayerContext.Exit(__state);
+            return __exception;
+        }
+    }
+
+    /// <summary>
+    /// Each crosshair registers itself as "the" crosshair with the level's StatsManager, which hides it at the
+    /// level end. Player 2's must not replace player 1's there; player 2's is hidden alongside instead.
+    /// </summary>
+    [HarmonyPatch(typeof(Crosshair), "Start")]
+    internal static class CrosshairRegisterPatch
+    {
+        private static void Prefix(Crosshair __instance, out GameObject __state)
+        {
+            StatsManager stats = MonoSingleton<StatsManager>.Instance;
+            __state = Owners.Of(__instance) == PlayerContext.P2 && stats != null ? stats.crosshair : null;
+        }
+
+        private static void Postfix(Crosshair __instance, GameObject __state)
+        {
+            if (__state != null && Owners.Of(__instance) == PlayerContext.P2)
+            {
+                MonoSingleton<StatsManager>.Instance.crosshair = __state;
+            }
+        }
+    }
+
+    [HarmonyPatch(typeof(StatsManager), nameof(StatsManager.HideShit))]
+    internal static class HideHudPatch
+    {
+        private static void Postfix()
+        {
+            SplitSession.Current?.SetPlayer2HudHidden(true);
+        }
+    }
+
+    [HarmonyPatch(typeof(StatsManager), nameof(StatsManager.UnhideShit))]
+    internal static class UnhideHudPatch
+    {
+        private static void Postfix()
+        {
+            SplitSession.Current?.SetPlayer2HudHidden(false);
+        }
+    }
+}

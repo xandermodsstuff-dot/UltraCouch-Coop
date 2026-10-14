@@ -95,6 +95,7 @@ namespace UltrakillSplitscreen
                 return;
             }
             SplitView.Apply(session);
+            session.Overlay?.Update();
             ViewIsolation.Tick(session);
             session.CatchUpActivation();
             if (Time.frameCount % 120 == 0)

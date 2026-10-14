@@ -45,6 +45,9 @@ namespace UltrakillSplitscreen
 
         public static SplitSession Current { get; private set; }
 
+        /// <summary>Each player's flat HUD overlay (crosshair, hurt flash...), or null if the level has none.</summary>
+        public PlayerOverlay Overlay { get; private set; }
+
         public readonly PlayerRig[] Rigs = new PlayerRig[2];
         private readonly List<GameObject> ownedObjects = new List<GameObject>();
 
@@ -68,10 +71,12 @@ namespace UltrakillSplitscreen
             }
             SplitInput.End();
             BodyVisibility.End();
+            SplitShaderGlobals.End();
             PlayerContext.End();
             Owners.Clear();
             SplitView.EndFov();
             SplitView.Reset(Current.P1);
+            Current.Overlay?.End();
             PlayerStore.FlushAll();
             foreach (GameObject go in Current.ownedObjects)
             {
@@ -146,6 +151,25 @@ namespace UltrakillSplitscreen
                 Plugin.Log.LogWarning("No weapon wheel in this level; player 2 won't have one");
             }
 
+            // Player 2's flat HUD pieces (crosshair, hurt flash...) and every player 2 reference that pointed at
+            // player 1's pieces on the shared overlay (PLAN.md 3.4).
+            ReferenceRemap remap = new ReferenceRemap();
+            remap.AddTree(p1Root.transform, p2Root.transform);
+            if (p2WheelObject != null)
+            {
+                remap.AddTree(p1.Wheel.transform, p2WheelObject.transform);
+            }
+            Canvas sharedOverlay = FindSharedOverlay(p1Movement);
+            if (sharedOverlay != null)
+            {
+                this.Overlay = PlayerOverlay.Create(sharedOverlay, holder, remap);
+                Owners.Mark(this.Overlay.Roots[1], PlayerContext.P2);
+            }
+            int rewritten = remap.Apply(p2Root)
+                + (this.Overlay != null ? remap.Apply(this.Overlay.Roots[1]) : 0)
+                + (p2WheelObject != null ? remap.Apply(p2WheelObject) : 0);
+            Plugin.Log.LogInfo($"Player 2's references to player 1's objects re-pointed: {rewritten}");
+
             Owners.Mark(p1Root, PlayerContext.P1, body: true);
             Owners.Mark(p2Root, PlayerContext.P2, body: true);
             this.Rigs[0] = p1;
@@ -199,6 +223,10 @@ namespace UltrakillSplitscreen
                     p2WheelObject.transform.SetParent(p1.Wheel.transform.parent, false);
                     this.ownedObjects.Add(p2WheelObject);
                 }
+                if (this.Overlay != null)
+                {
+                    this.Overlay.Roots[1].transform.SetParent(null, false);
+                }
             }
             finally
             {
@@ -215,6 +243,7 @@ namespace UltrakillSplitscreen
             SplitView.BeginFov(this);
             SplitInput.Begin(this);
             BodyVisibility.Begin(this);
+            SplitShaderGlobals.Begin(this);
 
             Plugin.Log.LogInfo($"Split-screen started in {SceneHelper.CurrentScene}: {perPlayer.Count} per-player singletons ({string.Join(", ", perPlayer.Keys.Select(t => t.Name))})");
         }
@@ -268,6 +297,50 @@ namespace UltrakillSplitscreen
             {
                 this.ActivatePlayer2(!this.P1.Root.GetComponentInChildren<GunControl>(true).noWeapons);
                 Plugin.Log.LogInfo("Player 2 activated to match player 1");
+            }
+        }
+
+        /// <summary>The game's shared overlay canvas: where player 1's hurt screen sits.</summary>
+        private static Canvas FindSharedOverlay(NewMovement p1Movement)
+        {
+            Component hurtScreen = AccessTools.Field(typeof(NewMovement), "hurtScreen")?.GetValue(p1Movement) as Component;
+            Canvas canvas = hurtScreen != null ? hurtScreen.GetComponentInParent<Canvas>(true) : null;
+            if (canvas == null)
+            {
+                Plugin.Log.LogWarning("No shared overlay canvas found; the crosshair and hurt flash stay shared");
+                return null;
+            }
+            return canvas.rootCanvas;
+        }
+
+        /// <summary>
+        /// The level end hides "the" HUD (StatsManager.HideShit: combo, gun, crosshair, gun panel) and shows it
+        /// again on the next activation (UnhideShit). Player 2's HUD follows player 1's.
+        /// </summary>
+        public void SetPlayer2HudHidden(bool hidden)
+        {
+            int previous = PlayerContext.Enter(PlayerContext.P2);
+            try
+            {
+                if (hidden)
+                {
+                    MonoSingleton<StyleHUD>.Instance?.ComboOver();
+                    MonoSingleton<GunControl>.Instance?.NoWeapon();
+                }
+                Transform crosshair = this.Overlay?.Roots[1].transform.Find("Half/Crosshair Filler");
+                if (crosshair != null)
+                {
+                    crosshair.gameObject.SetActive(!hidden);
+                }
+                HudController hud = this.P2.Root.GetComponentsInChildren<HudController>(true).FirstOrDefault(h => !h.altHud);
+                if (hud != null && hud.gunCanvas != null)
+                {
+                    hud.gunCanvas.SetActive(!hidden);
+                }
+            }
+            finally
+            {
+                PlayerContext.Exit(previous);
             }
         }
 
