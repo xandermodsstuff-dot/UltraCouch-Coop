@@ -69,7 +69,8 @@ namespace UltrakillSplitscreen
             try
             {
                 PlayerRig p2 = session.P2;
-                if (!p2.Movement.dead)
+                // At the level end player 2 stays stopped (results on screen).
+                if (!p2.Movement.dead && !SplitLevelEnd.Ended)
                 {
                     p2.Movement.enabled = true;
                     p2.CameraController.activated = true;

@@ -344,11 +344,29 @@ namespace UltrakillSplitscreen
         private static bool CanSee(EnemyIdentifier eid, int slot)
         {
             Vector3 from = Eye(eid);
-            LayerMask environment = LayerMaskDefaults.Get(LMD.Environment);
             PlayerRig rig = session.Rigs[slot];
-            return !Physics.Linecast(from, rig.MainCamera.transform.position, environment, QueryTriggerInteraction.Ignore)
-                || !Physics.Linecast(from, rig.Movement.transform.position, environment, QueryTriggerInteraction.Ignore);
+            return Clear(from, rig.MainCamera.transform.position) || Clear(from, rig.Movement.transform.position);
         }
+
+        /// <summary>
+        /// Nothing in the way: no level geometry, and no closed door (some doors sit on the invisible-wall layer,
+        /// which doesn't block sight otherwise: an invisible wall can be seen through).
+        /// </summary>
+        private static bool Clear(Vector3 from, Vector3 to)
+        {
+            if (Physics.Linecast(from, to, LayerMaskDefaults.Get(LMD.Environment), QueryTriggerInteraction.Ignore))
+            {
+                return false;
+            }
+            if (InvisibleLayer >= 0 && Physics.Linecast(from, to, out RaycastHit hit, 1 << InvisibleLayer, QueryTriggerInteraction.Ignore))
+            {
+                Door door = hit.collider.GetComponentInParent<Door>();
+                return door == null || door.open;
+            }
+            return true;
+        }
+
+        private static readonly int InvisibleLayer = LayerMask.NameToLayer("Invisible");
 
         /// <summary>
         /// Points an enemy at another player. Its code acts for the new player from its next frame. Anything it

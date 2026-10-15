@@ -178,6 +178,8 @@ namespace UltrakillSplitscreen
 
         private static void Postfix(PlayerActivator __instance)
         {
+            // After a fake level end, player 1 carries on here: player 2 comes back next to them first.
+            SplitLevelEnd.Resume();
             SplitSession.Current?.ActivatePlayer2(!OnlyActivatePlayer(__instance));
         }
     }

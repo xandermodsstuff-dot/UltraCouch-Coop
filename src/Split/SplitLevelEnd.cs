@@ -1,0 +1,192 @@
+using System.Reflection;
+using HarmonyLib;
+using UnityEngine;
+
+namespace UltrakillSplitscreen
+{
+    /// <summary>
+    /// The level end (PLAN.md 3.11). The first player to reach the final pit finishes the level for both:
+    /// <list type="bullet">
+    /// <item>The game's own end runs for player 1, whose HUD holds the results screen: if player 2 got there first,
+    /// player 1 joins them in the pit (getting up first if they were down).</item>
+    /// <item>Player 2 stops (no controls, no damage) and the screen shows player 1's view whole, with the results.</item>
+    /// <item>A "fake" end that carries on later (a level that continues after a fall) gives player 2 back when the
+    /// next level-start trigger activates player 1, next to them.</item>
+    /// </list>
+    /// Saving (PLAN.md section 7, question 1): unlocks, secrets and shop points are saved as the game saves them;
+    /// the level's rank isn't, so co-op runs never replace solo ranks.
+    /// </summary>
+    internal static class SplitLevelEnd
+    {
+        private static readonly MethodInfo PitEnter = AccessTools.Method(typeof(FinalPit), "OnTriggerEnter");
+        private static readonly AccessTools.FieldRef<FinalPit, GameObject> PitPlayer = AccessTools.FieldRefAccess<FinalPit, GameObject>("player");
+        private static readonly MethodInfo WriteFile = AccessTools.Method(typeof(GameProgressSaver), "WriteFile");
+        private static readonly MethodInfo CurrentLevelPath = AccessTools.PropertyGetter(typeof(GameProgressSaver), "resolveCurrentLevelPath");
+
+        private static SplitSession session;
+
+        /// <summary>True from the moment a player reaches the level end until the level carries on (a fake end) or unloads.</summary>
+        public static bool Ended { get; private set; }
+
+        /// <summary>The player who reached the end first, or -1.</summary>
+        public static int Finisher { get; private set; } = Owners.None;
+
+        public static bool RankSkipped { get; private set; }
+
+        public static void Begin(SplitSession current)
+        {
+            session = current;
+            Ended = false;
+            Finisher = Owners.None;
+            RankSkipped = false;
+        }
+
+        public static void End()
+        {
+            session = null;
+            Ended = false;
+            Finisher = Owners.None;
+        }
+
+        /// <summary>
+        /// A player touched a final pit. Player 1 (alive) goes on into the game's own end; player 2 brings player 1
+        /// along, and the game's end then runs for player 1. False skips the game's handling of this touch.
+        /// </summary>
+        public static bool BeforePitEnter(FinalPit pit, int slot)
+        {
+            if (session == null)
+            {
+                return true;
+            }
+            // The pit remembered "the player" when it started; that's player 1 (the results screen is theirs).
+            PitPlayer(pit) = session.P1.Root;
+            NewMovement nm = session.Rigs[slot].Movement;
+            if (nm.dead)
+            {
+                return false;
+            }
+            if (slot == PlayerContext.P1)
+            {
+                PlayerContext.Enter(PlayerContext.P1);
+                if (Finisher < 0)
+                {
+                    Finisher = PlayerContext.P1;
+                }
+                return true;
+            }
+            if (Ended)
+            {
+                // Player 1 is already in; player 2 has nothing to do here.
+                return false;
+            }
+            Finisher = PlayerContext.P2;
+            PlayerRig p1 = session.P1;
+            if (p1.Movement.dead)
+            {
+                SplitDeath.Revive(PlayerContext.P1);
+            }
+            Plugin.Log.LogInfo("Level end: player 2 reached it; player 1 joins them");
+            // Player 1 drops into the pit where player 2 is, and the game's end runs for them.
+            Vector3 spot = nm.transform.position;
+            SplitRegroup.MoveTo(p1, spot, session.P2.MainCamera.transform.eulerAngles.y);
+            p1.Movement.rb.velocity = nm.rb.velocity;
+            Physics.SyncTransforms();
+            PitEnter.Invoke(pit, new object[] { p1.Movement.playerCollider });
+            return false;
+        }
+
+        /// <summary>After the game's end handling ran for player 1: the level is over for both.</summary>
+        public static void AfterPitEnter()
+        {
+            if (session == null || Ended || !session.P1.Movement.levelOver)
+            {
+                return;
+            }
+            Ended = true;
+            if (Finisher < 0)
+            {
+                Finisher = PlayerContext.P1;
+            }
+            Freeze(session.P2);
+            SplitView.SetFullScreen(SplitView.FullScreenReason.LevelEnd, true);
+            Plugin.Log.LogInfo($"Level end: reached by player {Finisher + 1}; finished for both, results on the whole screen");
+        }
+
+        /// <summary>A level-start trigger activated player 1 after a fake end: player 2 comes back next to them.</summary>
+        public static void Resume()
+        {
+            if (session == null || !Ended || session.P1.Movement.levelOver)
+            {
+                return;
+            }
+            Ended = false;
+            Finisher = Owners.None;
+            SplitView.SetFullScreen(SplitView.FullScreenReason.LevelEnd, false);
+            PlayerRig p2 = session.P2;
+            p2.Movement.levelOver = false;
+            if (!p2.Movement.dead)
+            {
+                SplitRegroup.MoveTo(p2, SplitDeath.SpotBeside(session.P1, p2), session.P1.MainCamera.transform.eulerAngles.y);
+            }
+            Plugin.Log.LogInfo("Level end: the level carries on; player 2 is back next to player 1");
+        }
+
+        /// <summary>
+        /// The game's "save this level's rank" at the end: in split-screen it saves what the game would, except the
+        /// rank (and its time, kills and style): those stay as the save had them. Secrets found are kept.
+        /// </summary>
+        public static void SaveWithoutRank()
+        {
+            StatsManager stats = MonoSingleton<StatsManager>.Instance;
+            if (stats == null || WriteFile == null || CurrentLevelPath == null)
+            {
+                Plugin.Log.LogWarning("Level end: can't save secrets without the rank on this game version; nothing saved for the level");
+                return;
+            }
+            RankData previous = GameProgressSaver.GetRank(returnNull: true);
+            RankData data = new RankData(stats);
+            if (previous != null && previous.levelNumber == data.levelNumber && previous.ranks != null)
+            {
+                data.ranks = previous.ranks;
+                data.stats = previous.stats;
+                data.majorAssists = previous.majorAssists;
+            }
+            else
+            {
+                // No solo rank yet: the level stays unranked (-1 is how the level select shows "not done").
+                data.ranks = new[] { -1, -1, -1, -1, -1, -1 };
+                data.stats = new RankScoreData[6];
+                data.majorAssists = new bool[6];
+            }
+            WriteFile.Invoke(null, new object[] { (string)CurrentLevelPath.Invoke(null, null), data });
+            RankSkipped = true;
+            Plugin.Log.LogInfo("Level end: saved secrets for the level; the co-op rank is not saved (solo ranks unchanged)");
+        }
+
+        /// <summary>Stops a player for the rest of the level: no controls, no damage, no weapon.</summary>
+        private static void Freeze(PlayerRig rig)
+        {
+            NewMovement nm = rig.Movement;
+            int previous = PlayerContext.Enter(rig.Slot);
+            try
+            {
+                nm.levelOver = true;
+                if (nm.dead)
+                {
+                    return;
+                }
+                if (nm.sliding)
+                {
+                    nm.StopSlide();
+                }
+                nm.activated = false;
+                rig.CameraController.activated = false;
+                nm.rb.velocity = new Vector3(0f, Mathf.Min(0f, nm.rb.velocity.y), 0f);
+            }
+            finally
+            {
+                PlayerContext.Exit(previous);
+            }
+        }
+    }
+}

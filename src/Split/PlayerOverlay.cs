@@ -18,6 +18,12 @@ namespace UltrakillSplitscreen
 
         public Canvas Shared { get; private set; }
         public readonly GameObject[] Roots = new GameObject[2];
+
+        /// <summary>The container on each player's overlay that covers exactly their part of the screen.</summary>
+        public RectTransform Half(int slot)
+        {
+            return this.halves[slot];
+        }
         private readonly RectTransform[] halves = new RectTransform[2];
         private readonly List<Transform> movedPieces = new List<Transform>();
         private readonly List<int> movedSiblingIndexes = new List<int>();
@@ -113,9 +119,11 @@ namespace UltrakillSplitscreen
                 this.halves[slot].anchorMax = rect.max;
                 this.groups[slot].alpha = alpha;
                 Canvas canvas = this.Roots[slot].GetComponent<Canvas>();
-                if (canvas.enabled != visible)
+                // A player whose view is hidden behind the other's full-screen view shows none of their overlay.
+                bool show = visible && rect.width > 0f;
+                if (canvas.enabled != show)
                 {
-                    canvas.enabled = visible;
+                    canvas.enabled = show;
                 }
             }
         }

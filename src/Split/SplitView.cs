@@ -9,8 +9,53 @@ namespace UltrakillSplitscreen
     /// </summary>
     internal static class SplitView
     {
-        /// <summary>The screen rectangle (0..1, origin bottom-left) for a player.</summary>
+        /// <summary>Why the screen is showing one player's view on the whole screen.</summary>
+        [System.Flags]
+        public enum FullScreenReason
+        {
+            None = 0,
+
+            /// <summary>The level is over: the results screen sits in player 1's HUD.</summary>
+            LevelEnd = 1,
+
+            /// <summary>A camera that isn't a player's is drawing (a cutscene).</summary>
+            Cutscene = 2,
+        }
+
+        private static FullScreenReason fullScreenReasons;
+        private static int appliedFullScreen = -1;
+        private static readonly bool[] HiddenVirtualCamera = new bool[2];
+        private static readonly System.Reflection.MethodInfo SetupRTs = HarmonyLib.AccessTools.Method(typeof(PostProcessV2_Handler), "SetupRTs");
+
+        /// <summary>The player whose view fills the screen (level end, cutscenes), or -1 while the screen is split.</summary>
+        public static int FullScreenSlot => fullScreenReasons != FullScreenReason.None && PlayerContext.Active ? PlayerContext.P1 : -1;
+
+        public static FullScreenReason FullScreenReasons => fullScreenReasons;
+
+        /// <summary>Asks for (or drops) one view on the whole screen. It's player 1's: the game's own results screen and cutscene HUD are theirs.</summary>
+        public static void SetFullScreen(FullScreenReason reason, bool on)
+        {
+            FullScreenReason before = fullScreenReasons;
+            fullScreenReasons = on ? fullScreenReasons | reason : fullScreenReasons & ~reason;
+            if (before != fullScreenReasons)
+            {
+                Plugin.Log.LogInfo($"View: {(fullScreenReasons == FullScreenReason.None ? "split again" : "one full-screen view (" + fullScreenReasons + ")")}");
+            }
+        }
+
+        /// <summary>The screen rectangle (0..1, origin bottom-left) for a player. Zero for a player hidden by the full-screen view.</summary>
         public static Rect RectFor(int slot)
+        {
+            int full = FullScreenSlot;
+            if (full >= 0)
+            {
+                return slot == full ? new Rect(0f, 0f, 1f, 1f) : new Rect(0f, 0f, 0f, 0f);
+            }
+            return SplitRect(slot);
+        }
+
+        /// <summary>A player's half of the screen, whatever the full-screen view is doing.</summary>
+        public static Rect SplitRect(int slot)
         {
             bool first = slot == PlayerContext.P1;
             if (ModConfig.Layout.Value == SplitLayout.TopAndBottom)
@@ -20,6 +65,12 @@ namespace UltrakillSplitscreen
             return first ? new Rect(0f, 0f, 0.5f, 1f) : new Rect(0.5f, 0f, 0.5f, 1f);
         }
 
+        /// <summary>The rectangle a player's picture is rendered at: their half, or the whole screen while it's theirs.</summary>
+        private static Rect SizeRect(int slot)
+        {
+            return slot == FullScreenSlot ? new Rect(0f, 0f, 1f, 1f) : SplitRect(slot);
+        }
+
         /// <summary>Pixel width of the current player's view (the whole screen when not split).</summary>
         public static int ScreenWidth()
         {
@@ -27,7 +78,7 @@ namespace UltrakillSplitscreen
             {
                 return Screen.width;
             }
-            return Mathf.Max(1, Mathf.RoundToInt(Screen.width * RectFor(PlayerContext.Current).width));
+            return Mathf.Max(1, Mathf.RoundToInt(Screen.width * SizeRect(PlayerContext.Current).width));
         }
 
         /// <summary>Pixel height of the current player's view (the whole screen when not split).</summary>
@@ -37,24 +88,65 @@ namespace UltrakillSplitscreen
             {
                 return Screen.height;
             }
-            return Mathf.Max(1, Mathf.RoundToInt(Screen.height * RectFor(PlayerContext.Current).height));
+            return Mathf.Max(1, Mathf.RoundToInt(Screen.height * SizeRect(PlayerContext.Current).height));
         }
 
         /// <summary>Puts each player's cameras on their half. Called every frame before rendering.</summary>
         public static void Apply(SplitSession session)
         {
+            int full = FullScreenSlot;
+            if (full != appliedFullScreen)
+            {
+                int previous = appliedFullScreen;
+                appliedFullScreen = full;
+                // The player who gets (or gives back) the whole screen renders at the new size.
+                Resize(session, full >= 0 ? full : previous);
+            }
             foreach (PlayerRig rig in session.Rigs)
             {
                 if (rig == null || rig.MainCamera == null)
                 {
                     continue;
                 }
-                Rect rect = RectFor(rig.Slot);
+                bool hidden = full >= 0 && rig.Slot != full;
+                if (hidden != HiddenVirtualCamera[rig.Slot] && rig.VirtualCamera != null)
+                {
+                    // Only the presenting camera stops: the hidden player's world and HUD keep running as they were.
+                    rig.VirtualCamera.enabled = !hidden;
+                    HiddenVirtualCamera[rig.Slot] = hidden;
+                }
+                Rect rect = hidden ? SplitRect(rig.Slot) : RectFor(rig.Slot);
                 float aspect = (Screen.width * rect.width) / Mathf.Max(1f, Screen.height * rect.height);
-                rig.VirtualCamera.rect = rect;
+                if (!hidden)
+                {
+                    rig.VirtualCamera.rect = rect;
+                }
                 rig.MainCamera.aspect = aspect;
                 rig.HudCamera.aspect = aspect;
-                PlaceOnOverlay(rig.Wheel, rect);
+                PlaceOnOverlay(rig.Wheel, RectFor(rig.Slot));
+            }
+        }
+
+        /// <summary>Remakes a player's render textures at the size of the view they have now.</summary>
+        private static void Resize(SplitSession session, int slot)
+        {
+            PostProcessV2_Handler renderer = slot >= 0 ? session.Rigs[slot]?.Renderer : null;
+            if (renderer == null || SetupRTs == null)
+            {
+                return;
+            }
+            int previous = PlayerContext.Enter(slot);
+            try
+            {
+                SetupRTs.Invoke(renderer, null);
+            }
+            catch (System.Exception e)
+            {
+                Plugin.Log.LogWarning($"View: couldn't resize player {slot + 1}'s picture: {e.GetBaseException().Message}");
+            }
+            finally
+            {
+                PlayerContext.Exit(previous);
             }
         }
 
@@ -175,9 +267,16 @@ namespace UltrakillSplitscreen
         /// <summary>Gives the cameras back the whole screen (split-screen ending).</summary>
         public static void Reset(PlayerRig rig)
         {
+            fullScreenReasons = FullScreenReason.None;
+            appliedFullScreen = -1;
+            HiddenVirtualCamera[0] = HiddenVirtualCamera[1] = false;
             if (rig == null || rig.MainCamera == null)
             {
                 return;
+            }
+            if (rig.VirtualCamera != null)
+            {
+                rig.VirtualCamera.enabled = true;
             }
             rig.VirtualCamera.rect = new Rect(0f, 0f, 1f, 1f);
             rig.MainCamera.ResetAspect();

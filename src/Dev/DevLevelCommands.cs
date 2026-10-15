@@ -157,9 +157,19 @@ namespace UltrakillSplitscreen
             });
         }
 
-        private static Door FindDoor(string path)
+        /// <summary>A door by path; "path#n" picks the n-th (from 0) of doors sharing that path, nearest the level start first.</summary>
+        public static Door FindDoor(string path)
         {
-            return UnityEngine.Object.FindObjectsOfType<Door>(true).FirstOrDefault(d => Dump.PathOf(d.transform) == path) ?? throw new ArgumentException("no door " + path);
+            int index = 0;
+            int hash = path.LastIndexOf('#');
+            if (hash > 0 && int.TryParse(path.Substring(hash + 1), out int n))
+            {
+                index = n;
+                path = path.Substring(0, hash);
+            }
+            Door[] doors = UnityEngine.Object.FindObjectsOfType<Door>(true).Where(d => Dump.PathOf(d.transform) == path)
+                .OrderBy(d => d.transform.position.z).ThenBy(d => d.transform.position.x).ToArray();
+            return index < doors.Length ? doors[index] : throw new ArgumentException("no door " + path + (index > 0 ? " #" + index : ""));
         }
 
         /// <summary>A room listed on any door, by name.</summary>

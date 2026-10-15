@@ -268,7 +268,16 @@ namespace UltrakillSplitscreen
                 nm.Respawn();
                 nm.GetHealth(0, silent: true);
                 cc.StopShake();
-                nm.ActivatePlayer();
+                // This mod's own call: a level script activating the player would bring the other along too.
+                SplitCutscenes.OwnCalls++;
+                try
+                {
+                    nm.ActivatePlayer();
+                }
+                finally
+                {
+                    SplitCutscenes.OwnCalls--;
+                }
                 if (fromCheckpoint)
                 {
                     StyleHUD style = MonoSingleton<StyleHUD>.Instance;

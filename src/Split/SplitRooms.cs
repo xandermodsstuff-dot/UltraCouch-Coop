@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using System.Linq;
+using HarmonyLib;
 using UnityEngine;
 
 namespace UltrakillSplitscreen
@@ -26,23 +27,59 @@ namespace UltrakillSplitscreen
         private static readonly Dictionary<GameObject, int> TurnedOff = new Dictionary<GameObject, int>();
         private static readonly Dictionary<GameObject, Bounds> RoomBounds = new Dictionary<GameObject, Bounds>();
 
+        // Where a room was when it was turned off: a checkpoint moves its saved copy of a room 10 km away and keeps it
+        // off, and that copy must never be turned back on.
+        private static readonly Dictionary<GameObject, Vector3> OffPosition = new Dictionary<GameObject, Vector3>();
+
+        // Rooms a level event turned off while a player stood in them: turned off for good once they've left.
+        private static readonly HashSet<GameObject> EventRooms = new HashSet<GameObject>();
+
         // Door trigger -> players inside it, as a bit mask.
         private static readonly Dictionary<DoorController, int> DoorUsers = new Dictionary<DoorController, int>();
+
+        // The last door each player walked into, and when.
+        private static readonly Door[] LastDoors = new Door[2];
+        private static readonly float[] LastDoorTimes = new float[2];
+
+        // Event trigger object -> when each player last walked into it.
+        private static readonly Dictionary<int, float[]> ActivatorTouches = new Dictionary<int, float[]>();
+
+        private static readonly AccessTools.FieldRef<DoorController, Door> ControllerDoor = AccessTools.FieldRefAccess<DoorController, Door>("dc");
 
         /// <summary>The door trigger whose frame is running (it's the one that turns rooms off), or null.</summary>
         public static DoorController RunningController;
 
+        /// <summary>The door being opened right now (opening one closes the others), or null.</summary>
+        public static Door OpeningDoor;
+
+        /// <summary>The event trigger whose events are running right now, or null.</summary>
+        public static ObjectActivator RunningActivator;
+
         private static float nextTick;
 
         public static int KeptOnCount => KeptOn.Count;
+
+        /// <summary>Doors kept open because a player stood in them while another door opened.</summary>
+        public static int DoorsKeptOpen { get; private set; }
+
+        /// <summary>Rooms a level event would have turned off under a player's feet.</summary>
+        public static int EventRoomsKept { get; private set; }
 
         public static void End()
         {
             KeptOn.Clear();
             TurnedOff.Clear();
             RoomBounds.Clear();
+            OffPosition.Clear();
+            EventRooms.Clear();
             DoorUsers.Clear();
+            ActivatorTouches.Clear();
+            LastDoors[0] = LastDoors[1] = null;
             RunningController = null;
+            OpeningDoor = null;
+            RunningActivator = null;
+            DoorsKeptOpen = 0;
+            EventRoomsKept = 0;
         }
 
         /// <summary>A player walked into a door trigger.</summary>
@@ -50,6 +87,182 @@ namespace UltrakillSplitscreen
         {
             DoorUsers.TryGetValue(controller, out int mask);
             DoorUsers[controller] = mask | (1 << slot);
+            Door door = ControllerDoor(controller) ?? controller.GetComponentInParent<Door>();
+            if (door == null && controller.transform.parent != null)
+            {
+                door = controller.transform.parent.GetComponentInChildren<Door>();
+            }
+            if (door != null)
+            {
+                LastDoors[slot] = door;
+                LastDoorTimes[slot] = Time.time;
+            }
+        }
+
+        /// <summary>The last door a player walked into, if it was within <paramref name="seconds"/>.</summary>
+        public static Door LastDoor(int slot, float seconds)
+        {
+            return slot >= 0 && LastDoors[slot] != null && Time.time - LastDoorTimes[slot] <= seconds ? LastDoors[slot] : null;
+        }
+
+        /// <summary>
+        /// Opening a door closes the other open doors (the game expects one player, who's walking through this
+        /// one). A door with a player standing in it stays open.
+        /// </summary>
+        public static bool MayClose(Door door, bool force)
+        {
+            if (force || OpeningDoor == null || OpeningDoor == door || door.docons == null)
+            {
+                return true;
+            }
+            foreach (DoorController controller in door.docons)
+            {
+                if (controller != null && DoorUsers.TryGetValue(controller, out int mask) && mask != 0)
+                {
+                    DoorsKeptOpen++;
+                    Plugin.Log.LogInfo($"Rooms: kept {door.name} open (a player is in it) while {OpeningDoor.name} opened");
+                    return false;
+                }
+            }
+            return true;
+        }
+
+        /// <summary>A player walked into an event trigger (remembered so its events know who's at it).</summary>
+        public static void TouchedActivator(GameObject trigger, int slot)
+        {
+            int id = trigger.GetInstanceID();
+            if (!ActivatorTouches.TryGetValue(id, out float[] times))
+            {
+                times = new[] { float.NegativeInfinity, float.NegativeInfinity };
+                ActivatorTouches[id] = times;
+            }
+            times[slot] = Time.time;
+        }
+
+        /// <summary>
+        /// A level event is about to turn objects off. An object with the floor of a player who isn't at the
+        /// event's trigger under their feet is left on (they'd fall through the world), unless the same event turns
+        /// on a replacement where they stand (a room swapped for its damaged version). It's turned off once they've
+        /// left it. Returns the objects that may go off, or null to leave the list as it is.
+        /// </summary>
+        public static GameObject[] FilterEventRooms(GameObject[] toTurnOff, GameObject[] toTurnOn)
+        {
+            SplitSession session = SplitSession.Current;
+            if (session == null || RunningActivator == null || toTurnOff == null || toTurnOff.Length == 0)
+            {
+                return null;
+            }
+            int protectedPlayers = 0;
+            ActivatorTouches.TryGetValue(RunningActivator.gameObject.GetInstanceID(), out float[] touches);
+            Collider box = RunningActivator.GetComponent<Collider>();
+            for (int slot = 0; slot < 2; slot++)
+            {
+                NewMovement nm = session.Rigs[slot]?.Movement;
+                if (nm == null || nm.dead || !nm.gameObject.activeInHierarchy)
+                {
+                    continue;
+                }
+                bool atTrigger = (touches != null && Time.time - touches[slot] < 15f)
+                    || (box != null && box.enabled && box.bounds.Contains(nm.transform.position));
+                if (!atTrigger)
+                {
+                    protectedPlayers |= 1 << slot;
+                }
+            }
+            if (protectedPlayers == 0)
+            {
+                return null;
+            }
+            List<GameObject> keep = new List<GameObject>();
+            foreach (GameObject room in toTurnOff)
+            {
+                if (room == null || !room.activeInHierarchy)
+                {
+                    continue;
+                }
+                int standing = 0;
+                for (int slot = 0; slot < 2; slot++)
+                {
+                    if ((protectedPlayers & (1 << slot)) != 0 && StandsOn(session.Rigs[slot].Movement, room) && !Replaced(session.Rigs[slot].Movement, toTurnOn))
+                    {
+                        standing |= 1 << slot;
+                    }
+                }
+                if (standing != 0)
+                {
+                    keep.Add(room);
+                    StoreBounds(room);
+                    KeptOn[room] = standing;
+                    EventRooms.Add(room);
+                    EventRoomsKept++;
+                    Plugin.Log.LogInfo($"Rooms: a level event left {room.name} on (player {SlotsText(standing)} is standing in it)");
+                }
+            }
+            if (keep.Count == 0)
+            {
+                return null;
+            }
+            return toTurnOff.Where(r => !keep.Contains(r)).ToArray();
+        }
+
+        /// <summary>The player's floor (what's right below them) is part of <paramref name="room"/>.</summary>
+        private static bool StandsOn(NewMovement nm, GameObject room)
+        {
+            Vector3 from = nm.transform.position + Vector3.up * 0.5f;
+            return Physics.Raycast(from, Vector3.down, out RaycastHit hit, 8f, LayerMaskDefaults.Get(LMD.Environment), QueryTriggerInteraction.Ignore)
+                && hit.collider.transform.IsChildOf(room.transform);
+        }
+
+        /// <summary>A room the event turns on surrounds the player: it replaces the one going off.</summary>
+        private static bool Replaced(NewMovement nm, GameObject[] toTurnOn)
+        {
+            if (toTurnOn == null)
+            {
+                return false;
+            }
+            foreach (GameObject room in toTurnOn)
+            {
+                if (room != null && !room.activeSelf && LocalBounds(room, out Bounds bounds))
+                {
+                    bounds.Expand(2f);
+                    if (bounds.Contains(nm.transform.position))
+                    {
+                        return true;
+                    }
+                }
+            }
+            return false;
+        }
+
+        /// <summary>Bounds of a switched-off object's meshes (switched-off renderers report none).</summary>
+        private static bool LocalBounds(GameObject room, out Bounds bounds)
+        {
+            bounds = default;
+            bool any = false;
+            foreach (MeshFilter filter in room.GetComponentsInChildren<MeshFilter>(true))
+            {
+                if (filter.sharedMesh == null)
+                {
+                    continue;
+                }
+                Bounds local = filter.sharedMesh.bounds;
+                Matrix4x4 matrix = filter.transform.localToWorldMatrix;
+                for (int i = 0; i < 8; i++)
+                {
+                    Vector3 corner = local.center + Vector3.Scale(local.extents, new Vector3((i & 1) == 0 ? -1 : 1, (i & 2) == 0 ? -1 : 1, (i & 4) == 0 ? -1 : 1));
+                    Vector3 world = matrix.MultiplyPoint3x4(corner);
+                    if (!any)
+                    {
+                        bounds = new Bounds(world, Vector3.zero);
+                        any = true;
+                    }
+                    else
+                    {
+                        bounds.Encapsulate(world);
+                    }
+                }
+            }
+            return any;
         }
 
         /// <summary>A player walked out of a door trigger. True if another player is still inside it.</summary>
@@ -97,6 +310,7 @@ namespace UltrakillSplitscreen
                     StoreBounds(room);
                     room.SetActive(false);
                     TurnedOff[room] = others;
+                    OffPosition[room] = room.transform.position;
                     KeptOn.Remove(room);
                 }
             }
@@ -129,23 +343,32 @@ namespace UltrakillSplitscreen
                 if (room == null || !room.activeSelf)
                 {
                     KeptOn.Remove(room);
+                    EventRooms.Remove(room);
                 }
                 else if (PlayersNear(room, pair.Value) == 0)
                 {
                     StoreBounds(room);
                     room.SetActive(false);
                     KeptOn.Remove(room);
+                    if (EventRooms.Remove(room))
+                    {
+                        // A level event wanted it off for good; walking back doesn't bring it back.
+                        Plugin.Log.LogInfo($"Rooms: turned {room.name} off for the level event (everyone left)");
+                        continue;
+                    }
                     TurnedOff[room] = pair.Value;
+                    OffPosition[room] = room.transform.position;
                     Plugin.Log.LogInfo($"Rooms: turned {room.name} off (everyone left)");
                 }
             }
             foreach (KeyValuePair<GameObject, int> pair in TurnedOff.ToArray())
             {
                 GameObject room = pair.Key;
-                if (room == null || room.activeSelf)
+                if (room == null || room.activeSelf || (OffPosition.TryGetValue(room, out Vector3 was) && (room.transform.position - was).sqrMagnitude > 1f))
                 {
-                    // Gone, or the game turned it back on itself.
+                    // Gone, the game turned it back on itself, or a checkpoint moved it away as its saved copy.
                     TurnedOff.Remove(room);
+                    OffPosition.Remove(room);
                 }
                 else
                 {
@@ -173,6 +396,10 @@ namespace UltrakillSplitscreen
             return new
             {
                 keptOn = KeptOn.Where(p => p.Key != null).Select(p => Dump.PathOf(p.Key.transform)).ToArray(),
+                eventRooms = EventRooms.Where(r => r != null).Select(r => Dump.PathOf(r.transform)).ToArray(),
+                eventRoomsKept = EventRoomsKept,
+                doorsKeptOpen = DoorsKeptOpen,
+                lastDoors = LastDoors.Select((d, i) => d != null ? $"player {i + 1}: {d.name} {Time.time - LastDoorTimes[i]:F0} s ago" : null).ToArray(),
                 turnedOff = TurnedOff.Where(p => p.Key != null).Select(p => Dump.PathOf(p.Key.transform)).ToArray(),
                 doorUsers = DoorUsers.Where(p => p.Key != null && p.Value != 0).Select(p => Dump.PathOf(p.Key.transform) + ": " + SlotsText(p.Value)).ToArray(),
             };

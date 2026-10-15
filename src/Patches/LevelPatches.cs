@@ -140,15 +140,27 @@ namespace UltrakillSplitscreen
         }
     }
 
+    /// <summary>
+    /// Opening a door turns its rooms on (they're the game's again), and closes the other open doors: remembered,
+    /// so a door a player stands in stays open (<see cref="SplitRooms.MayClose"/>).
+    /// </summary>
     [HarmonyPatch(typeof(Door), nameof(Door.Open))]
     internal static class DoorOpenPatch
     {
-        private static void Prefix(Door __instance)
+        private static void Prefix(Door __instance, out Door __state)
         {
+            __state = SplitRooms.OpeningDoor;
+            SplitRooms.OpeningDoor = __instance;
             if (PlayerContext.Active && __instance.activatedRooms != null)
             {
                 SplitRooms.Opened(__instance);
             }
+        }
+
+        private static Exception Finalizer(Exception __exception, Door __state)
+        {
+            SplitRooms.OpeningDoor = __state;
+            return __exception;
         }
     }
 
@@ -164,6 +176,8 @@ namespace UltrakillSplitscreen
             yield return AccessTools.Method(typeof(DisableAtDistance), "Update");
             yield return AccessTools.Method(typeof(GoreZone), "Update");
             yield return AccessTools.Method(typeof(DoorLightsHider), "SlowUpdate");
+            // A checkpoint taken re-arms itself once "the player" walks far enough away: once both have.
+            yield return AccessTools.Method(typeof(CheckPoint), "Update");
         }
 
         // First in, last out: these must nest around the current-player wrapper on the same method (patches of

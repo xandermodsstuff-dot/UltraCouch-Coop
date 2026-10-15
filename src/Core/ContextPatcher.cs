@@ -337,12 +337,16 @@ namespace UltrakillSplitscreen
         }
 
         /// <summary>
-        /// Level objects whose trigger callbacks decide level flow (checkpoints, the level end, the level-start
-        /// trigger, which has its own handling). They stay as they are until stage 8 decides how two players use them.
+        /// Level objects whose trigger callbacks keep acting for "the player" (player 1, or player 2 while player 1
+        /// is down) whoever touched them (stage 8 decisions, PLAN.md 3.11):
+        /// - the level end (FinalPit): its own patches run the game's end for player 1, who holds the results screen;
+        /// - the level-start trigger (PlayerActivator): activates player 1 as the game does, and player 2 alongside;
+        /// - platformer sections, Sisyphus Prime's intro and the Cyber Grind: one-player set pieces, stage 9.
+        /// Checkpoints act for the player who touched them, like everything else.
         /// </summary>
         private static readonly HashSet<string> PhysicsExcluded = new HashSet<string>
         {
-            "CheckPoint", "FinalPit", "PlayerActivator", "SisyphusPrimeIntro", "PlatformerCameraSetter", "PlatformerEnding",
+            "FinalPit", "PlayerActivator", "SisyphusPrimeIntro", "PlatformerCameraSetter", "PlatformerEnding",
             "EndlessGrid",
         };
 

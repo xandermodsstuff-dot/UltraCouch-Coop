@@ -166,7 +166,7 @@ namespace UltrakillSplitscreen
         }
 
         /// <summary>The game's HUD font, from a text on its overlay (the pause menu's title).</summary>
-        private static TMP_FontAsset FindFont(Canvas shared)
+        public static TMP_FontAsset FindFont(Canvas shared)
         {
             if (shared != null)
             {

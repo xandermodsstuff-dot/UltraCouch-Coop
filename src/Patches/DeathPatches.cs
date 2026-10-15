@@ -81,6 +81,13 @@ namespace UltrakillSplitscreen
             }
             Player(__instance) = session.P1.Root;
             Movement(__instance) = session.P1.Movement;
+            // The restart rebuilds the checkpoint's rooms: player 2 mustn't be inside one (on a moving platform).
+            Transform p2 = session.P2.Movement.transform;
+            if (p2.parent != null)
+            {
+                p2.SetParent(null, true);
+            }
+            SplitArenas.Reset();
             PlayerContext.Enter(PlayerContext.P1);
         }
 
@@ -102,16 +109,29 @@ namespace UltrakillSplitscreen
 
     /// <summary>
     /// Blood a player picks up (a splatter touching them) counts toward reviving their partner, at its own amount,
-    /// before the game's healing rules (full health, difficulty, assists) see it.
+    /// before the game's healing rules (full health, difficulty, assists) see it. A downed player's body doesn't take
+    /// blood at all: the game gives a splatter to the first player body it touches, so a body lying near a kill
+    /// would use up the blood the living partner needs.
     /// </summary>
     [HarmonyPatch(typeof(Bloodsplatter), "Collide")]
     internal static class BloodPickupPatch
     {
         private static readonly AccessTools.FieldRef<Bloodsplatter, bool> CanCollide = AccessTools.FieldRefAccess<Bloodsplatter, bool>("canCollide");
 
-        private static void Prefix(Bloodsplatter __instance, out bool __state)
+        private static bool Prefix(Bloodsplatter __instance, Collider other, out bool __state)
         {
             __state = PlayerContext.Active && __instance.ready && CanCollide(__instance);
+            SplitSession session = SplitSession.Current;
+            if (__state && session != null && other != null && other.CompareTag("Player"))
+            {
+                int slot = Owners.BodyOf(other);
+                if (slot >= 0 && session.Rigs[slot].Movement.dead)
+                {
+                    __state = false;
+                    return false;
+                }
+            }
+            return true;
         }
 
         private static void Postfix(Bloodsplatter __instance, Collider other, bool __state)

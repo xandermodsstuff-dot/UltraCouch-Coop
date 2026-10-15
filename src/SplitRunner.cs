@@ -120,6 +120,11 @@ namespace UltrakillSplitscreen
             session.SyncSharedAssists();
             SplitRooms.Tick();
             SplitEnemies.RepointWoken();
+            SplitCutscenes.Tick();
+            SplitArenas.Tick();
+            SplitRegroup.Tick();
+            session.HudMirror?.Update();
+            HintHud.Apply();
             if (Time.frameCount % 120 == 0)
             {
                 ContextPatcher.SweepLateTypes(session.P2.Root);

@@ -116,7 +116,11 @@ def real_blood():
     """Shooting an enemy up close sprays blood that fills the meter."""
     place(1, 0.0)
     place(2, -3.0, START[2] - 3)
-    ok("weapon 1 2 0")
+    # A shotgun: which variation of slot 2 is one depends on the player's loadout (a Jackhammer knocks the enemy
+    # away before it bursts).
+    for variation in range(3):
+        if (ok(f"weapon 1 2 {variation}") or "").startswith("Shotgun"):
+            break
     wait(1.0)
     ok("hurt 2 999")
     wait(1.0)
@@ -125,7 +129,9 @@ def real_blood():
     revives0 = death()["revives"]
     meter = 0
     for _ in range(3):
-        ok("spawnenemy 1 2.5 Filth")
+        # Up close: a one-shot kill 2.5 m away leaves its blood just out of reach (and slot 2's first variation
+        # depends on the player's own loadout: a Jackhammer kills differently from a shotgun).
+        ok("spawnenemy 1 1.0 Filth")
         wait(0.3)
         for _ in range(5):
             ok("click left 100")

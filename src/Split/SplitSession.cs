@@ -49,6 +49,9 @@ namespace UltrakillSplitscreen
         /// <summary>Each player's flat HUD overlay (crosshair, hurt flash...), or null if the level has none.</summary>
         public PlayerOverlay Overlay { get; private set; }
 
+        /// <summary>Each half's copy of the level messages, subtitles and boss bars, or null without an overlay.</summary>
+        public SharedHudMirror HudMirror { get; private set; }
+
         public readonly PlayerRig[] Rigs = new PlayerRig[2];
         private readonly List<GameObject> ownedObjects = new List<GameObject>();
 
@@ -70,6 +73,13 @@ namespace UltrakillSplitscreen
             {
                 return;
             }
+            SplitArenas.End();
+            SplitRegroup.End();
+            SplitLevelEnd.End();
+            SplitCutscenes.End();
+            HintHud.End();
+            Current.HudMirror?.End();
+            SplitLevelFlowStats.Reset();
             SplitInput.End();
             BodyVisibility.End();
             SplitShaderGlobals.End();
@@ -278,6 +288,24 @@ namespace UltrakillSplitscreen
             ContextPatcher.WrapPhysicsCallbacks();
             SplitEnemies.Begin(this, remap);
             SplitDeath.Begin(this);
+            HintHud.Begin(this);
+            SplitArenas.Begin(this);
+            SplitRegroup.Begin(this);
+            SplitLevelEnd.Begin(this);
+            SplitCutscenes.Begin(this);
+            SplitTeleports.Begin();
+            SplitLevelFlowStats.Reset();
+            if (this.Overlay != null)
+            {
+                try
+                {
+                    this.HudMirror = SharedHudMirror.Create(this.Overlay);
+                }
+                catch (Exception e)
+                {
+                    Plugin.Log.LogError($"Shared HUD: couldn't copy the level messages onto each half; they stay across the middle: {e}");
+                }
+            }
 
             Plugin.Log.LogInfo($"Split-screen started in {SceneHelper.CurrentScene}: {perPlayer.Count} per-player singletons ({string.Join(", ", perPlayer.Keys.Select(t => t.Name))})");
         }
