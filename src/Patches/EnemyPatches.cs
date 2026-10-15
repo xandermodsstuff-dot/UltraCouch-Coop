@@ -357,4 +357,21 @@ namespace UltrakillSplitscreen
             }
         }
     }
+
+    /// <summary>
+    /// The "enemy and boss health" option: on Double, every enemy and boss takes twice the damage to kill. It scales
+    /// the game's own health buff (the one radiance uses), which the game recomputes every frame and divides all
+    /// damage by, so boss bars simply go down at half speed.
+    /// </summary>
+    [HarmonyPatch(typeof(EnemyIdentifier), "UpdateModifiers")]
+    internal static class EnemyHealthOptionPatch
+    {
+        private static void Postfix(EnemyIdentifier __instance)
+        {
+            if (PlayerContext.Active)
+            {
+                __instance.totalHealthModifier *= SplitOptions.EnemyHealthMultiplier;
+            }
+        }
+    }
 }

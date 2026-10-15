@@ -23,6 +23,8 @@ namespace UltrakillSplitscreen
         private static int pressedBy = PlayerContext.P1;
         private static int pressedFrame = -1;
         private static readonly Dictionary<TMP_Text, string> OriginalTitles = new Dictionary<TMP_Text, string>();
+        private static readonly Dictionary<TMP_Text, (float size, float min, float max, bool wrap, bool auto)> OriginalSizes =
+            new Dictionary<TMP_Text, (float, float, float, bool, bool)>();
 
         /// <summary>Who has the pause menu, or -1 when the game isn't paused by a player.</summary>
         public static int Owner { get; private set; } = -1;
@@ -114,6 +116,7 @@ namespace UltrakillSplitscreen
             }
             SetTitles(-1);
             OriginalTitles.Clear();
+            OriginalSizes.Clear();
             Owner = -1;
         }
 
@@ -199,20 +202,28 @@ namespace UltrakillSplitscreen
                 if (!OriginalTitles.TryGetValue(text, out string original))
                 {
                     OriginalTitles[text] = original = text.text;
+                    OriginalSizes[text] = (text.fontSize, text.fontSizeMin, text.fontSizeMax, text.enableWordWrapping, text.enableAutoSizing);
                 }
+                (float size, float min, float max, bool wrap, bool auto) look = OriginalSizes[text];
                 if (slot < 0)
                 {
                     text.text = original;
+                    text.enableAutoSizing = look.auto;
+                    text.enableWordWrapping = look.wrap;
+                    text.fontSizeMin = look.min;
+                    text.fontSizeMax = look.max;
+                    text.fontSize = look.size;
+                    continue;
                 }
-                else if (original.StartsWith("--") && original.EndsWith("--"))
-                {
-                    // "--OPTIONS--" -> "--PLAYER 2 OPTIONS--" (short enough not to wrap)
-                    text.text = $"--PLAYER {slot + 1} {original.Trim('-').Trim()}--";
-                }
-                else
-                {
-                    text.text = $"{original}: PLAYER {slot + 1}";
-                }
+                text.text = original.StartsWith("--") && original.EndsWith("--")
+                    ? $"--PLAYER {slot + 1} {original.Trim('-').Trim()}--"
+                    : $"{original}: PLAYER {slot + 1}";
+                // The longer title stays on one line, a little smaller if it has to, so it doesn't run into the
+                // heading below it.
+                text.enableWordWrapping = false;
+                text.fontSizeMax = look.size;
+                text.fontSizeMin = look.size * 0.4f;
+                text.enableAutoSizing = true;
             }
         }
     }

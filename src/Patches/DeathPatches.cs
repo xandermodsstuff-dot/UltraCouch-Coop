@@ -107,40 +107,82 @@ namespace UltrakillSplitscreen
         }
     }
 
+    /// <summary>A checkpoint taken while a player is down brings them back next to their partner (<see cref="SplitDeath"/>).</summary>
+    [HarmonyPatch(typeof(CheckPoint), nameof(CheckPoint.ActivateCheckPoint))]
+    internal static class CheckpointRevivePatch
+    {
+        private static void Postfix(CheckPoint __instance)
+        {
+            if (PlayerContext.Active)
+            {
+                SplitDeath.CheckpointTaken(__instance);
+            }
+        }
+    }
+
     /// <summary>
-    /// Blood a player picks up (a splatter touching them) counts toward reviving their partner, at its own amount,
-    /// before the game's healing rules (full health, difficulty, assists) see it. A downed player's body doesn't take
-    /// blood at all: the game gives a splatter to the first player body it touches, so a body lying near a kill
-    /// would use up the blood the living partner needs.
+    /// Blood a player picks up (a splatter touching them) heals that player and counts toward reviving their
+    /// partner, at its own amount, before the game's healing rules (full health, difficulty, assists) see it. A
+    /// downed player's body doesn't take blood at all: the game gives a splatter to the first player body it
+    /// touches, so a body lying near a kill would use up the blood the living partner needs.
     /// </summary>
     [HarmonyPatch(typeof(Bloodsplatter), "Collide")]
     internal static class BloodPickupPatch
     {
         private static readonly AccessTools.FieldRef<Bloodsplatter, bool> CanCollide = AccessTools.FieldRefAccess<Bloodsplatter, bool>("canCollide");
 
-        private static bool Prefix(Bloodsplatter __instance, Collider other, out bool __state)
+        /// <summary>The player switched away from (-1: none), and whether the blood could still be taken.</summary>
+        internal struct Pickup
         {
-            __state = PlayerContext.Active && __instance.ready && CanCollide(__instance);
+            public int Saved;
+            public bool Takeable;
+        }
+
+        /// <summary>
+        /// Runs after any other player switch on this method, so the game's "heal the player" always heals whoever
+        /// touched the blood, whatever spawned it.
+        /// </summary>
+        [HarmonyPriority(Priority.Last)]
+        private static bool Prefix(Bloodsplatter __instance, Collider other, out Pickup __state)
+        {
+            __state = new Pickup { Saved = -1 };
             SplitSession session = SplitSession.Current;
-            if (__state && session != null && other != null && other.CompareTag("Player"))
+            if (!PlayerContext.Active || session == null || other == null || !other.CompareTag("Player"))
             {
-                int slot = Owners.BodyOf(other);
-                if (slot >= 0 && session.Rigs[slot].Movement.dead)
-                {
-                    __state = false;
-                    return false;
-                }
+                return true;
             }
+            int slot = Owners.BodyOf(other);
+            if (slot < 0)
+            {
+                return true;
+            }
+            __state.Takeable = __instance.ready && CanCollide(__instance);
+            if (__state.Takeable && session.Rigs[slot].Movement.dead)
+            {
+                return false;
+            }
+            __state.Saved = PlayerContext.Save();
+            PlayerContext.Enter(slot);
             return true;
         }
 
-        private static void Postfix(Bloodsplatter __instance, Collider other, bool __state)
+        private static void Postfix(Bloodsplatter __instance, Collider other, Pickup __state)
         {
             // The game takes the blood (switches it off) when a player touches it.
-            if (__state && !CanCollide(__instance) && other != null && other.CompareTag("Player"))
+            if (__state.Saved >= 0 && __state.Takeable && !CanCollide(__instance))
             {
                 SplitDeath.BloodCollected(Owners.BodyOf(other), __instance.hpAmount);
             }
+        }
+
+        [HarmonyPriority(Priority.First)]
+        private static Exception Finalizer(Exception __exception, Pickup __state)
+        {
+            if (__state.Saved >= 0)
+            {
+                PlayerContext.Restore(__state.Saved);
+            }
+            return __exception;
         }
     }
 

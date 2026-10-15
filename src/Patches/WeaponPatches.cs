@@ -162,4 +162,76 @@ namespace UltrakillSplitscreen
             }
         }
     }
+
+    /// <summary>A player's weapons rebuilt (pickup, shop, forced loadout): the partner's are rebuilt too (<see cref="SplitLoadout"/>).</summary>
+    [HarmonyPatch(typeof(GunSetter), nameof(GunSetter.ResetWeapons))]
+    internal static class SharedWeaponsPatch
+    {
+        private static void Postfix(GunSetter __instance, bool firstTime)
+        {
+            SplitLoadout.WeaponsReset(__instance, firstTime);
+        }
+    }
+
+    /// <summary>A player's arms rebuilt: the partner's are rebuilt too (<see cref="SplitLoadout"/>).</summary>
+    [HarmonyPatch(typeof(FistControl), nameof(FistControl.ResetFists))]
+    internal static class SharedArmsPatch
+    {
+        private static void Postfix(FistControl __instance)
+        {
+            SplitLoadout.FistsReset(__instance);
+        }
+    }
+
+    /// <summary>
+    /// A shop terminal's weapon entry remembers "the player" when it starts, and a purchase or equip change rebuilt,
+    /// switched and lowered that player's gun, whoever pressed the button. It now acts on the player pressing it
+    /// (whoever shared code is acting for: player 1, or player 2 while player 1 is down); the partner's arsenal
+    /// follows (<see cref="SplitLoadout"/>).
+    /// </summary>
+    [HarmonyPatch]
+    internal static class ShopBuyerPatch
+    {
+        private static readonly AccessTools.FieldRef<VariationInfo, GameObject> Player = AccessTools.FieldRefAccess<VariationInfo, GameObject>("player");
+        private static readonly AccessTools.FieldRef<VariationInfo, GunSetter> Guns = AccessTools.FieldRefAccess<VariationInfo, GunSetter>("gs");
+        private static readonly AccessTools.FieldRef<VariationInfo, FistControl> Arms = AccessTools.FieldRefAccess<VariationInfo, FistControl>("fc");
+
+        private static IEnumerable<MethodBase> TargetMethods()
+        {
+            yield return AccessTools.Method(typeof(VariationInfo), nameof(VariationInfo.WeaponBought));
+            yield return AccessTools.Method(typeof(VariationInfo), nameof(VariationInfo.ChangeEquipment));
+        }
+
+        private static void Prefix(VariationInfo __instance)
+        {
+            SplitSession session = SplitSession.Current;
+            if (!PlayerContext.Active || session == null)
+            {
+                return;
+            }
+            GameObject buyer = session.Rigs[PlayerContext.Current].Movement.gameObject;
+            if (Player(__instance) != buyer)
+            {
+                Player(__instance) = buyer;
+                Guns(__instance) = null;
+                Arms(__instance) = null;
+            }
+        }
+    }
+
+    /// <summary>An arm's first build in its own Start isn't a loadout change, so it isn't copied to the partner.</summary>
+    [HarmonyPatch(typeof(FistControl), "Start")]
+    internal static class ArmsStartPatch
+    {
+        private static void Prefix()
+        {
+            SplitLoadout.FistStarting++;
+        }
+
+        private static Exception Finalizer(Exception __exception)
+        {
+            SplitLoadout.FistStarting--;
+            return __exception;
+        }
+    }
 }

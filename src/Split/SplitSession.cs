@@ -294,6 +294,7 @@ namespace UltrakillSplitscreen
             SplitLevelEnd.Begin(this);
             SplitCutscenes.Begin(this);
             SplitTeleports.Begin();
+            SplitLoadout.Begin();
             SplitLevelFlowStats.Reset();
             if (this.Overlay != null)
             {

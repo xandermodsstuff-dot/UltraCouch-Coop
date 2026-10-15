@@ -11,7 +11,13 @@ from splittest import check, counts, delta, get, ok, players, report, turned, wa
 
 def main():
     # Every slot fires for its own player only.
+    filled = [len(s) > 0 for s in ok("loadout")[0]["slots"]]
     for slot in range(1, 6):
+        if not filled[slot - 1]:
+            # The save's loadout has nothing equipped there; switching would keep the last weapon (a railcannon
+            # that hasn't recharged yet).
+            print(f"skip slot {slot}: nothing equipped in it")
+            continue
         try:
             a = ok(f"weapon 1 {slot}")
             b = ok(f"weapon 2 {slot}")

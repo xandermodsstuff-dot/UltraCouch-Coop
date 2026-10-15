@@ -6,8 +6,10 @@ namespace UltrakillSplitscreen
 {
     /// <summary>
     /// The revive meter (PLAN.md 3.10), on both halves while a player is down: "DOWN" and "WAITING FOR PLAYER 1" on
-    /// the downed player's half, "REVIVE PLAYER 2: 120 / 200" with "GET BLOOD" on the living player's, and a blood
-    /// bar on both. Built on each player's own overlay (<see cref="PlayerOverlay"/>), in the game's own font.
+    /// the downed player's half, "REVIVE PLAYER 2: 120 / 200" with "GET BLOOD" and the seconds left on the living
+    /// player's, and a blood bar with a time bar under it on both. Once the time is up, both halves say the downed
+    /// player comes back at the next checkpoint. Built on each player's own overlay (<see cref="PlayerOverlay"/>),
+    /// in the game's own font.
     /// </summary>
     internal static class ReviveHud
     {
@@ -16,7 +18,9 @@ namespace UltrakillSplitscreen
             public GameObject Root;
             public TextMeshProUGUI Down;
             public TextMeshProUGUI Label;
+            public GameObject Bars;
             public RectTransform Fill;
+            public RectTransform Clock;
         }
 
         private static readonly Half[] Halves = new Half[2];
@@ -61,6 +65,9 @@ namespace UltrakillSplitscreen
             int down = SplitDeath.DownSlot;
             int meter = Mathf.FloorToInt(SplitDeath.Meter);
             int cost = Mathf.RoundToInt(SplitDeath.ReviveCost);
+            bool waiting = SplitDeath.WaitingForCheckpoint;
+            int seconds = Mathf.CeilToInt(SplitDeath.TimeLeft);
+            string left = seconds == 1 ? "1 SECOND LEFT" : $"{seconds} SECONDS LEFT";
             for (int slot = 0; slot < 2; slot++)
             {
                 Half half = Halves[slot];
@@ -76,10 +83,32 @@ namespace UltrakillSplitscreen
                 }
                 bool isDown = slot == down;
                 half.Down.gameObject.SetActive(isDown);
+                half.Bars.SetActive(!waiting);
+                if (waiting)
+                {
+                    half.Label.text = isDown
+                        ? $"BACK AT THE NEXT CHECKPOINT\n<size=70%>WHEN PLAYER {2 - down} REACHES IT</size>"
+                        : $"PLAYER {down + 1} IS DOWN\n<size=70%>THEY COME BACK AT THE NEXT CHECKPOINT</size>";
+                    continue;
+                }
                 half.Label.text = isDown
-                    ? $"WAITING FOR PLAYER {2 - down}\n<size=70%>BLOOD {meter} / {cost}</size>"
-                    : $"REVIVE PLAYER {down + 1}: {meter} / {cost}\n<size=70%>GET BLOOD FROM ENEMIES</size>";
+                    ? $"WAITING FOR PLAYER {2 - down}\n<size=70%>BLOOD {meter} / {cost}: {left}</size>"
+                    : $"REVIVE PLAYER {down + 1}: {meter} / {cost}\n<size=70%>GET BLOOD FROM ENEMIES: {left}</size>";
                 half.Fill.anchorMax = new Vector2(Mathf.Clamp01(SplitDeath.Meter / SplitDeath.ReviveCost), 1f);
+            }
+            UpdateClock();
+        }
+
+        /// <summary>Every frame while the clock runs: the time bar under the blood bar shrinks.</summary>
+        public static void UpdateClock()
+        {
+            float fraction = Mathf.Clamp01(SplitDeath.TimeLeft / SplitDeath.ReviveWindow);
+            foreach (Half half in Halves)
+            {
+                if (half?.Clock != null)
+                {
+                    half.Clock.anchorMax = new Vector2(fraction, 1f);
+                }
             }
         }
 
@@ -97,7 +126,9 @@ namespace UltrakillSplitscreen
                 visible = half.Root.activeInHierarchy,
                 down = half.Down.gameObject.activeSelf,
                 label = half.Label.text,
+                bars = half.Bars.activeSelf,
                 fill = half.Fill.anchorMax.x,
+                clock = half.Clock.anchorMax.x,
             };
         }
 
@@ -118,7 +149,15 @@ namespace UltrakillSplitscreen
             half.Down.text = "DOWN";
             half.Label = MakeText(root, "Label", font, new Vector2(0.5f, 0.85f), 32f, Color.white);
 
-            RectTransform bar = MakeImage(root, "Bar", new Color(0f, 0f, 0f, 0.65f));
+            RectTransform bars = new GameObject("Bars", typeof(RectTransform)).GetComponent<RectTransform>();
+            bars.gameObject.layer = root.gameObject.layer;
+            bars.SetParent(root, false);
+            bars.anchorMin = Vector2.zero;
+            bars.anchorMax = Vector2.one;
+            bars.offsetMin = Vector2.zero;
+            bars.offsetMax = Vector2.zero;
+            half.Bars = bars.gameObject;
+            RectTransform bar = MakeImage(bars, "Bar", new Color(0f, 0f, 0f, 0.65f));
             bar.anchorMin = bar.anchorMax = new Vector2(0.5f, 0.785f);
             bar.sizeDelta = new Vector2(500f, 18f);
             half.Fill = MakeImage(bar, "Blood", new Color(0.85f, 0.05f, 0.05f, 0.95f));
@@ -126,6 +165,16 @@ namespace UltrakillSplitscreen
             half.Fill.anchorMax = new Vector2(0f, 1f);
             half.Fill.offsetMin = new Vector2(3f, 3f);
             half.Fill.offsetMax = new Vector2(-3f, -3f);
+            // The time left, a thin white bar just under the blood bar.
+            RectTransform clock = MakeImage(bars, "Time", new Color(0f, 0f, 0f, 0.65f));
+            clock.anchorMin = clock.anchorMax = new Vector2(0.5f, 0.785f);
+            clock.anchoredPosition = new Vector2(0f, -17f);
+            clock.sizeDelta = new Vector2(500f, 8f);
+            half.Clock = MakeImage(clock, "Left", new Color(1f, 1f, 1f, 0.9f));
+            half.Clock.anchorMin = Vector2.zero;
+            half.Clock.anchorMax = Vector2.one;
+            half.Clock.offsetMin = new Vector2(2f, 2f);
+            half.Clock.offsetMax = new Vector2(-2f, -2f);
             half.Root.SetActive(false);
             return half;
         }

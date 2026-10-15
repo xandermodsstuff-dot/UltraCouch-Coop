@@ -10,8 +10,9 @@ namespace UltrakillSplitscreen
 {
     /// <summary>
     /// Reads of per-player settings return the current player's own value (when they've saved one; otherwise the
-    /// game's value, which is the starting point for both players). One patch class per value type, because a
-    /// patch's __result must have the method's exact return type.
+    /// game's value, which is the starting point for both players). The SPLITSCREEN tab's options come from the
+    /// mod's own config (<see cref="SplitOptions"/>). One patch class per value type, because a patch's __result
+    /// must have the method's exact return type.
     /// </summary>
     [HarmonyPatch]
     internal static class SettingsReadFloatPatch
@@ -24,6 +25,11 @@ namespace UltrakillSplitscreen
 
         private static bool Prefix(string key, ref float __result)
         {
+            if (SplitOptions.TryGetFloat(key, out float option))
+            {
+                __result = option;
+                return false;
+            }
             if (SplitSettings.IsRouted(key) && SplitSettings.TryGet(key, out JToken value) && (value.Type == JTokenType.Float || value.Type == JTokenType.Integer))
             {
                 __result = value.Value<float>();
@@ -64,6 +70,11 @@ namespace UltrakillSplitscreen
 
         private static bool Prefix(string key, ref int __result)
         {
+            if (SplitOptions.TryGetInt(key, out int option))
+            {
+                __result = option;
+                return false;
+            }
             if (SplitSettings.IsRouted(key) && SplitSettings.TryGet(key, out JToken value) && value.Type == JTokenType.Integer)
             {
                 __result = value.Value<int>();
@@ -75,7 +86,8 @@ namespace UltrakillSplitscreen
 
     /// <summary>
     /// Writes of per-player settings go to the current player's file (during a pause, that's the player who
-    /// paused) and only that player's objects hear about the change. The game's prefs files aren't touched.
+    /// paused) and only that player's objects hear about the change; the SPLITSCREEN tab's options go to the mod's
+    /// config. The game's prefs files aren't touched.
     /// </summary>
     [HarmonyPatch]
     internal static class SettingsWriteFloatPatch
@@ -88,6 +100,10 @@ namespace UltrakillSplitscreen
 
         private static bool Prefix(string key, float content)
         {
+            if (SplitOptions.TrySet(key, content))
+            {
+                return false;
+            }
             if (!SplitSettings.IsRouted(key))
             {
                 return true;
@@ -108,6 +124,10 @@ namespace UltrakillSplitscreen
 
         private static bool Prefix(string key, bool content)
         {
+            if (SplitOptions.TrySet(key, content))
+            {
+                return false;
+            }
             if (!SplitSettings.IsRouted(key))
             {
                 return true;
@@ -128,6 +148,10 @@ namespace UltrakillSplitscreen
 
         private static bool Prefix(string key, int content)
         {
+            if (SplitOptions.TrySet(key, content))
+            {
+                return false;
+            }
             if (!SplitSettings.IsRouted(key))
             {
                 return true;
@@ -222,6 +246,47 @@ namespace UltrakillSplitscreen
         private static void Postfix(SettingsMenu.Components.SettingsItemBuilder __instance)
         {
             SplitMenu.LabelForOwner(__instance);
+        }
+    }
+
+    /// <summary>
+    /// A settings menu made after its scene loaded (the platformer sections' own) gets the SPLITSCREEN tab just
+    /// before it first lists its pages.
+    /// </summary>
+    [HarmonyPatch(typeof(SettingsMenu.Components.SettingsMenu), nameof(SettingsMenu.Components.SettingsMenu.Initialize))]
+    internal static class OptionsTabLatePatch
+    {
+        private static void Prefix(SettingsMenu.Components.SettingsMenu __instance)
+        {
+            try
+            {
+                SplitOptionsTab.AddTo(__instance);
+            }
+            catch (Exception e)
+            {
+                Plugin.Log.LogWarning($"Options: couldn't add the SPLITSCREEN tab: {e.Message}");
+            }
+        }
+    }
+
+    /// <summary>The SPLITSCREEN tab's reset buttons put back the mod's defaults (the game only knows its own).</summary>
+    [HarmonyPatch(typeof(SettingsRestoreDefaultButton), "Start")]
+    internal static class OptionDefaultsPatch
+    {
+        private static readonly AccessTools.FieldRef<SettingsRestoreDefaultButton, float?> DefaultFloat = AccessTools.FieldRefAccess<SettingsRestoreDefaultButton, float?>("defaultFloat");
+        private static readonly AccessTools.FieldRef<SettingsRestoreDefaultButton, int?> DefaultInt = AccessTools.FieldRefAccess<SettingsRestoreDefaultButton, int?>("defaultInt");
+
+        private static void Prefix(SettingsRestoreDefaultButton __instance)
+        {
+            object value = SplitOptions.Owns(__instance.settingKey) ? SplitOptions.DefaultFor(__instance.settingKey) : null;
+            if (value is float number)
+            {
+                DefaultFloat(__instance) = number;
+            }
+            else if (value is int choice)
+            {
+                DefaultInt(__instance) = choice;
+            }
         }
     }
 

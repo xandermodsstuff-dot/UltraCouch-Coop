@@ -69,6 +69,12 @@ namespace UltrakillSplitscreen
             {
                 return;
             }
+            // Blood is the world's, not anyone's: the game pools it and hands it out again for every later kill, so
+            // a tag from the kill that first made it would send its healing to that player forever.
+            if (spawned.TryGetComponent(out Bloodsplatter _))
+            {
+                return;
+            }
             // Spawned inside a tree that already has an owner: a player's own (weapons under the guns, arms under
             // the fist), or an enemy's (it follows the enemy's target).
             SplitOwner existing = Owners.OwnerOf(spawned.transform);

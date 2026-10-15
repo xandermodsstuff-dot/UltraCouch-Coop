@@ -31,6 +31,8 @@ namespace UltrakillSplitscreen
         private void OnSceneLoaded(Scene scene, LoadSceneMode mode)
         {
             Plugin.Log.LogInfo($"Scene loaded: {scene.name} ({mode}), current level: {SceneHelper.CurrentScene}");
+            // The shared options are on the settings menu everywhere (main menu included), split or not.
+            SplitOptionsTab.AddTo(scene);
             if (IsSplit || !ShouldSplit())
             {
                 return;

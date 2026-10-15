@@ -9,14 +9,24 @@ namespace UltrakillSplitscreen
         TopAndBottom,
     }
 
+    /// <summary>How much health enemies and bosses have in split-screen.</summary>
+    public enum EnemyHealthSetting
+    {
+        Normal,
+        Double,
+    }
+
     /// <summary>
     /// The mod's own settings, stored in the r2modman profile's BepInEx\config folder (editable in r2modman's
-    /// Config editor). Per-player game settings live in separate files (stage 5), never here.
+    /// Config editor, and the shared ones on the SPLITSCREEN tab of the game's settings). Per-player game settings
+    /// live in separate files (stage 5), never here.
     /// </summary>
     internal static class ModConfig
     {
         public static ConfigEntry<bool> Enabled;
         public static ConfigEntry<SplitLayout> Layout;
+        public static ConfigEntry<EnemyHealthSetting> EnemyHealth;
+        public static ConfigEntry<int> ReviveBlood;
         public static ConfigEntry<bool> SplitWithoutController;
         public static ConfigEntry<bool> FriendlyFire;
         public static ConfigEntry<bool> DevBridge;
@@ -27,7 +37,12 @@ namespace UltrakillSplitscreen
             Enabled = config.Bind("Split-screen", "Enabled", true,
                 "Split the screen for two players when a level starts.");
             Layout = config.Bind("Split-screen", "Layout", SplitLayout.SideBySide,
-                "SideBySide: player 1 left, player 2 right. TopAndBottom: player 1 top, player 2 bottom.");
+                "SideBySide: player 1 left, player 2 right. TopAndBottom: player 1 top, player 2 bottom. Also on the game's SPLITSCREEN settings tab.");
+            EnemyHealth = config.Bind("Split-screen", "EnemyHealth", EnemyHealthSetting.Normal,
+                "Double: enemies and bosses take twice the damage to kill, for two players. Also on the game's SPLITSCREEN settings tab.");
+            ReviveBlood = config.Bind("Split-screen", "ReviveBlood", 200,
+                new ConfigDescription("Blood the living player collects (within 15 seconds) to bring a downed partner back. Also on the game's SPLITSCREEN settings tab.",
+                    new AcceptableValueRange<int>(SplitOptions.MinBlood, SplitOptions.MaxBlood)));
             SplitWithoutController = config.Bind("Split-screen", "SplitWithoutController", false,
                 "Split the screen even when no controller is connected (player 2 then can't move).");
             FriendlyFire = config.Bind("Split-screen", "FriendlyFire", false,

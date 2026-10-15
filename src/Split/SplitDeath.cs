@@ -8,9 +8,11 @@ namespace UltrakillSplitscreen
     /// <item>A player who dies while the other lives goes <b>down</b>: no death screen, no slowdown, no "press R".
     /// Their body stays where it fell, and their half shows the living player's picture with "DOWN" and the revive
     /// meter (<see cref="ReviveHud"/>).</item>
-    /// <item>The living player fills the meter with the blood they collect, counted from the blood's own amount
-    /// (even at full health, whatever the difficulty or assists). At <see cref="ReviveCost"/> the downed player gets
-    /// up next to them at full health.</item>
+    /// <item>The living player has <see cref="ReviveWindow"/> seconds to fill the meter with the blood they collect,
+    /// counted from the blood's own amount (even at full health, whatever the difficulty or assists). At
+    /// <see cref="ReviveCost"/> (a split-screen option) the downed player gets up next to them at full health.</item>
+    /// <item>If time runs out, the downed player comes back next to their partner at the next checkpoint the
+    /// partner takes (a checkpoint taken during the window brings them back too).</item>
     /// <item>Both down: the game's own death screen; either player's restart button restarts from the last
     /// checkpoint with both players up (or the level from the start, as the game does with no checkpoint).</item>
     /// </list>
@@ -18,7 +20,11 @@ namespace UltrakillSplitscreen
     /// </summary>
     internal static class SplitDeath
     {
-        public const float ReviveCost = 200f;
+        /// <summary>Seconds the living player has to collect the blood (game time: a pause stops it).</summary>
+        public const float ReviveWindow = 15f;
+
+        /// <summary>Blood that brings a downed player back (the "BLOOD TO REVIVE" option, 200 by default).</summary>
+        public static float ReviveCost => SplitOptions.ReviveBlood;
 
         /// <summary>The downed player, or -1 when nobody is down (or both are).</summary>
         public static int DownSlot { get; private set; } = Owners.None;
@@ -26,11 +32,21 @@ namespace UltrakillSplitscreen
         /// <summary>Blood collected toward the revive.</summary>
         public static float Meter { get; private set; }
 
+        /// <summary>Seconds left to collect the blood.</summary>
+        public static float TimeLeft { get; private set; }
+
+        /// <summary>The time ran out: the downed player comes back at the next checkpoint instead.</summary>
+        public static bool WaitingForCheckpoint { get; private set; }
+
         public static int Revives { get; private set; }
+
+        public static int CheckpointRevives { get; private set; }
 
         private static SplitSession session;
         private static GameObject hiddenCrosshair;
         private static int restartFrame = -1;
+        private static int shownSeconds = -1;
+        private static bool checkpointTaken;
 
         public static bool BothDown => session != null && session.P1.Movement != null && session.P2.Movement != null
             && session.P1.Movement.dead && session.P2.Movement.dead;
@@ -38,9 +54,9 @@ namespace UltrakillSplitscreen
         public static void Begin(SplitSession current)
         {
             session = current;
-            DownSlot = Owners.None;
-            Meter = 0f;
+            ClearDown();
             Revives = 0;
+            CheckpointRevives = 0;
             ReviveHud.Begin(current);
         }
 
@@ -48,8 +64,7 @@ namespace UltrakillSplitscreen
         {
             ReviveHud.End();
             session = null;
-            DownSlot = Owners.None;
-            Meter = 0f;
+            ClearDown();
             hiddenCrosshair = null;
         }
 
@@ -62,10 +77,18 @@ namespace UltrakillSplitscreen
             return session != null && DownSlot == PlayerContext.P1 ? PlayerContext.P2 : PlayerContext.P1;
         }
 
-        /// <summary>Start of each frame, outside any game code: apply a baseline change from a death or revive.</summary>
+        /// <summary>
+        /// Start of each frame, outside any game code: the revive clock (and a revive it calls for), then a baseline
+        /// change from a death or revive.
+        /// </summary>
         public static void Tick()
         {
-            if (session == null || SplitMenu.Owner >= 0)
+            if (session == null)
+            {
+                return;
+            }
+            CountDown();
+            if (SplitMenu.Owner >= 0)
             {
                 return;
             }
@@ -105,19 +128,19 @@ namespace UltrakillSplitscreen
                 sequence.SetActive(false);
             }
             MonoSingleton<TimeController>.Instance.controlPitch = true;
+            ClearDown();
             DownSlot = rig.Slot;
-            Meter = 0f;
+            TimeLeft = ReviveWindow;
             ShowPartnerView(rig, true);
             ReviveHud.Refresh();
-            Plugin.Log.LogInfo($"Death: player {rig.Slot + 1} is down; blood revives them");
+            Plugin.Log.LogInfo($"Death: player {rig.Slot + 1} is down; {ReviveCost:F0} blood in {ReviveWindow:F0} s revives them");
         }
 
         /// <summary>The second player died: the game's own death screen runs, for both halves.</summary>
         private static void AllDown(PlayerRig lastToDie)
         {
             int down = DownSlot;
-            DownSlot = Owners.None;
-            Meter = 0f;
+            ClearDown();
             if (down >= 0)
             {
                 ShowPartnerView(session.Rigs[down], false);
@@ -136,7 +159,7 @@ namespace UltrakillSplitscreen
         /// </summary>
         public static void BloodCollected(int slot, float amount)
         {
-            if (session == null || slot < 0 || DownSlot < 0 || slot == DownSlot || amount <= 0f || session.Rigs[slot].Movement.dead)
+            if (session == null || slot < 0 || DownSlot < 0 || slot == DownSlot || amount <= 0f || WaitingForCheckpoint || session.Rigs[slot].Movement.dead)
             {
                 return;
             }
@@ -160,8 +183,7 @@ namespace UltrakillSplitscreen
             Vector3 spot = SpotBeside(partner, rig);
             float yaw = partner.MainCamera.transform.eulerAngles.y;
             StandUp(rig, spot, yaw, partner.Movement.rb.GetGravityVector(), false);
-            DownSlot = Owners.None;
-            Meter = 0f;
+            ClearDown();
             Revives++;
             ShowPartnerView(rig, false);
             ReviveHud.Refresh();
@@ -181,8 +203,7 @@ namespace UltrakillSplitscreen
             PlayerRig p1 = session.P1;
             PlayerRig p2 = session.P2;
             int down = DownSlot;
-            DownSlot = Owners.None;
-            Meter = 0f;
+            ClearDown();
             if (down >= 0)
             {
                 ShowPartnerView(session.Rigs[down], false);
@@ -198,6 +219,81 @@ namespace UltrakillSplitscreen
             SplitShaderGlobals.ClearDeath();
             ReviveHud.Refresh();
             Plugin.Log.LogInfo("Death: checkpoint restart, both players up");
+        }
+
+        /// <summary>
+        /// A checkpoint was taken (by the living player, or by a level script). A downed player comes back next to
+        /// their partner at the start of the next frame, once the checkpoint has done its work.
+        /// </summary>
+        public static void CheckpointTaken(CheckPoint checkpoint)
+        {
+            if (session == null || DownSlot < 0)
+            {
+                return;
+            }
+            checkpointTaken = true;
+            Plugin.Log.LogInfo($"Death: {checkpoint.name} taken; player {DownSlot + 1} comes back");
+        }
+
+        /// <summary>For the test bridge: sets the seconds left to collect the blood.</summary>
+        public static void SetTimeLeft(float seconds)
+        {
+            if (DownSlot >= 0 && !WaitingForCheckpoint)
+            {
+                TimeLeft = seconds;
+            }
+        }
+
+        /// <summary>The revive clock, once a frame while a player is down (it stands still while the game is paused).</summary>
+        private static void CountDown()
+        {
+            if (DownSlot < 0)
+            {
+                return;
+            }
+            if (checkpointTaken)
+            {
+                checkpointTaken = false;
+                Revive(DownSlot);
+                CheckpointRevives++;
+                return;
+            }
+            if (WaitingForCheckpoint)
+            {
+                return;
+            }
+            // The option may have been lowered while the meter was filling.
+            if (Meter >= ReviveCost)
+            {
+                Revive(DownSlot);
+                return;
+            }
+            TimeLeft = Mathf.Max(0f, TimeLeft - Time.deltaTime);
+            ReviveHud.UpdateClock();
+            if (TimeLeft <= 0f)
+            {
+                WaitingForCheckpoint = true;
+                Meter = 0f;
+                ReviveHud.Refresh();
+                Plugin.Log.LogInfo($"Death: out of time; player {DownSlot + 1} comes back at the next checkpoint");
+                return;
+            }
+            int seconds = Mathf.CeilToInt(TimeLeft);
+            if (seconds != shownSeconds)
+            {
+                shownSeconds = seconds;
+                ReviveHud.Refresh();
+            }
+        }
+
+        private static void ClearDown()
+        {
+            DownSlot = Owners.None;
+            Meter = 0f;
+            TimeLeft = 0f;
+            WaitingForCheckpoint = false;
+            checkpointTaken = false;
+            shownSeconds = -1;
         }
 
         /// <summary>Both down: player 2's restart button restarts too (player 1's is the game's own check).</summary>

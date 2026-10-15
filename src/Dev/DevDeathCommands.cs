@@ -19,6 +19,10 @@ namespace UltrakillSplitscreen
                 {
                     down = SplitDeath.DownSlot + 1,
                     meter = SplitDeath.Meter,
+                    cost = SplitDeath.ReviveCost,
+                    timeLeft = SplitDeath.TimeLeft,
+                    waiting = SplitDeath.WaitingForCheckpoint,
+                    checkpointRevives = SplitDeath.CheckpointRevives,
                     bothDown = SplitDeath.BothDown,
                     revives = SplitDeath.Revives,
                     baseline = PlayerContext.Baseline + 1,
