@@ -63,7 +63,8 @@ namespace UltrakillSplitscreen
 
         public static void OnUnpaused(SplitSession session)
         {
-            PlayerContext.SetBaseline(PlayerContext.P1);
+            Owner = -1;
+            PlayerContext.SetBaseline(SplitDeath.LivingBaseline());
             int previous = PlayerContext.Enter(PlayerContext.P2);
             try
             {

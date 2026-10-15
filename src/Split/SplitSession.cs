@@ -79,6 +79,7 @@ namespace UltrakillSplitscreen
             SplitEnemies.End();
             SplitDamage.End();
             SplitHurtZones.End();
+            SplitDeath.End();
             ViewIsolation.End();
             PlayerContext.End();
             SplitSettings.End();
@@ -276,6 +277,7 @@ namespace UltrakillSplitscreen
             SplitShaderGlobals.Begin(this);
             ContextPatcher.WrapPhysicsCallbacks();
             SplitEnemies.Begin(this, remap);
+            SplitDeath.Begin(this);
 
             Plugin.Log.LogInfo($"Split-screen started in {SceneHelper.CurrentScene}: {perPlayer.Count} per-player singletons ({string.Join(", ", perPlayer.Keys.Select(t => t.Name))})");
         }

@@ -77,6 +77,8 @@ namespace UltrakillSplitscreen
 
         private void Update()
         {
+            // A death or revive since the last frame may change who shared code acts for.
+            SplitDeath.Tick();
             // Every wrapped method switches back when it ends, so between frames the baseline player must be current.
             if (PlayerContext.Active && PlayerContext.Current != PlayerContext.Baseline)
             {

@@ -23,10 +23,17 @@ namespace UltrakillSplitscreen
         private static readonly Dictionary<string, float>[] Floats = { new Dictionary<string, float>(), new Dictionary<string, float>() };
         private static SplitSession session;
 
+        /// <summary>Whose screen values each player's screen shows (a downed player's half shows their partner's).</summary>
+        private static readonly int[] Viewer = { 0, 1 };
+
+        private static readonly string[] DeathValues = { "_Deathness", "_Sharpness" };
+
         public static void Begin(SplitSession splitSession)
         {
             End();
             session = splitSession;
+            Viewer[0] = 0;
+            Viewer[1] = 1;
             // Both players start from whatever the game has right now.
             foreach (string name in PerPlayer)
             {
@@ -91,9 +98,32 @@ namespace UltrakillSplitscreen
             if (session != null && PlayerContext.Active && PerPlayer.Contains(name))
             {
                 Floats[PlayerContext.Current][name] = value;
+                // With both players down, the game's death fade is everyone's.
+                if (SplitDeath.BothDown && System.Array.IndexOf(DeathValues, name) >= 0)
+                {
+                    Floats[1 - PlayerContext.Current][name] = value;
+                }
                 return;
             }
             Shader.SetGlobalFloat(name, value);
+        }
+
+        /// <summary>A downed player's screen shows <paramref name="viewer"/>'s values (their partner's picture).</summary>
+        public static void SetViewer(int slot, int viewer)
+        {
+            Viewer[slot] = viewer;
+        }
+
+        /// <summary>After a restart: no player is dead any more.</summary>
+        public static void ClearDeath()
+        {
+            foreach (Dictionary<string, float> table in Floats)
+            {
+                foreach (string name in DeathValues)
+                {
+                    table[name] = 0f;
+                }
+            }
         }
 
         private static void OnPreCull(Camera cam)
@@ -106,11 +136,13 @@ namespace UltrakillSplitscreen
             {
                 if (rig != null && (cam == rig.MainCamera || cam == rig.HudCamera || cam == rig.VirtualCamera))
                 {
-                    foreach (KeyValuePair<string, Color> pair in Colors[rig.Slot])
+                    // The screen camera draws the finished picture, which is the viewed player's.
+                    int slot = cam == rig.VirtualCamera ? Viewer[rig.Slot] : rig.Slot;
+                    foreach (KeyValuePair<string, Color> pair in Colors[slot])
                     {
                         Shader.SetGlobalColor(pair.Key, pair.Value);
                     }
-                    foreach (KeyValuePair<string, float> pair in Floats[rig.Slot])
+                    foreach (KeyValuePair<string, float> pair in Floats[slot])
                     {
                         Shader.SetGlobalFloat(pair.Key, pair.Value);
                     }
