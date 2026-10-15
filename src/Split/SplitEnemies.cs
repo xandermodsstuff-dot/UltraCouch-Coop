@@ -39,6 +39,9 @@ namespace UltrakillSplitscreen
 
         // Spawned prefab -> whether it holds enemies, so most spawns (bullets, gore) cost one lookup.
         private static readonly Dictionary<int, bool> HasEnemies = new Dictionary<int, bool>();
+
+        // Enemies woken this frame inside code acting for another player, and that player.
+        private static readonly List<KeyValuePair<Enemy, int>> Woken = new List<KeyValuePair<Enemy, int>>();
         private static readonly Assembly GameAssembly = typeof(NewMovement).Assembly;
         private static readonly System.Random Jitter = new System.Random();
 
@@ -79,6 +82,7 @@ namespace UltrakillSplitscreen
         {
             Enemies.Clear();
             HasEnemies.Clear();
+            Woken.Clear();
             Twins[0].Clear();
             Twins[1].Clear();
             session = null;
@@ -117,20 +121,20 @@ namespace UltrakillSplitscreen
             ContextPatcher.PatchTypesUnder(spawned);
             foreach (EnemyIdentifier eid in found)
             {
+                // Its Awake ran inside Instantiate as the spawning player; what it remembered there is re-pointed.
                 int spawnedAs = PlayerContext.Current;
                 Enemy enemy = Register(eid, spawnedAs);
                 int slot = Choose(enemy, true, out string reason);
-                if (slot != spawnedAs)
-                {
-                    Retarget(enemy, slot, "spawned, " + reason);
-                }
+                Retarget(enemy, slot, "spawned, " + reason);
+                RepointFrom(enemy, spawnedAs);
             }
         }
 
         /// <summary>
         /// An enemy is switching on (its room opened, its wave started). It picks a target now rather than in a
-        /// second. Called by the engine directly, it picks the nearest player; switched on by a player's trigger
-        /// (game code already running for that player), it starts on that player, whose code is running now.
+        /// second: the player whose own action woke it, or else the nearest one. Its parts wake up right after this,
+        /// some of them inside other game code that's acting for someone else; whatever they remember about that
+        /// player is re-pointed at the end of the frame (<see cref="RepointWoken"/>).
         /// </summary>
         public static void Activated(EnemyIdentifier eid)
         {
@@ -139,12 +143,27 @@ namespace UltrakillSplitscreen
                 enemy = Register(eid, PlayerContext.Current);
             }
             string reason = "woken by player " + (PlayerContext.Current + 1);
-            int slot = PlayerContext.Depth > 0 && PlayerContext.Current >= 0 ? PlayerContext.Current : Choose(enemy, true, out reason);
-            if (slot != enemy.Owner.Slot)
+            int slot = PlayerContext.Actor == PlayerContext.ActorKind.Player ? PlayerContext.Current : Choose(enemy, true, out reason);
+            Retarget(enemy, slot, "woke up, " + reason);
+            if (PlayerContext.Depth > 0 && PlayerContext.Current != slot)
             {
-                Retarget(enemy, slot, "woke up, " + reason);
+                Woken.Add(new KeyValuePair<Enemy, int>(enemy, PlayerContext.Current));
             }
             enemy.NextCheck = Time.time + 1f;
+        }
+
+        /// <summary>Enemies woken inside code acting for the other player: re-point what their parts remembered.</summary>
+        public static void RepointWoken()
+        {
+            if (Woken.Count == 0)
+            {
+                return;
+            }
+            foreach (KeyValuePair<Enemy, int> pair in Woken)
+            {
+                RepointFrom(pair.Key, pair.Value);
+            }
+            Woken.Clear();
         }
 
         /// <summary>An enemy was hurt by a player: it turns on them and stays on them for a few seconds.</summary>
@@ -168,6 +187,7 @@ namespace UltrakillSplitscreen
             {
                 return;
             }
+            RepointWoken();
             float now = Time.time;
             if (Time.unscaledTime >= nextSweep)
             {
@@ -282,13 +302,16 @@ namespace UltrakillSplitscreen
             }
             if (fresh)
             {
-                if (sees[0] != sees[1])
+                // The nearer player, unless it can only see the other one and they're almost as near.
+                int near = distance[0] <= distance[1] ? PlayerContext.P1 : PlayerContext.P2;
+                int far = 1 - near;
+                if (!sees[near] && sees[far] && distance[far] < distance[near] * 1.5f)
                 {
-                    reason = "only sees one";
-                    return sees[0] ? PlayerContext.P1 : PlayerContext.P2;
+                    reason = $"sees only player {far + 1}";
+                    return far;
                 }
                 reason = $"nearest ({distance[0]:F0} m / {distance[1]:F0} m)";
-                return distance[0] <= distance[1] ? PlayerContext.P1 : PlayerContext.P2;
+                return near;
             }
             int other = 1 - current;
             enemy.Unseen = sees[current] ? 0 : enemy.Unseen + 1;
@@ -335,15 +358,26 @@ namespace UltrakillSplitscreen
         private static void Retarget(Enemy enemy, int slot, string reason)
         {
             int from = enemy.Owner.Slot;
-            enemy.Owner.Slot = slot;
-            enemy.Switches++;
-            if (from < 0 || from == slot || enemy.Eid == null)
+            if (from == slot || enemy.Eid == null)
             {
                 return;
             }
+            enemy.Owner.Slot = slot;
+            enemy.Switches++;
             if (enemy.Eid.isActiveAndEnabled)
             {
                 Plugin.Log.LogInfo($"Enemies: {enemy.Eid.name} now after player {slot + 1}: {reason}");
+            }
+            RepointFrom(enemy, from);
+        }
+
+        /// <summary>Points what an enemy's parts remember about player <paramref name="from"/> at its current target's twins.</summary>
+        private static void RepointFrom(Enemy enemy, int from)
+        {
+            int slot = enemy.Owner.Slot;
+            if (from < 0 || from == slot || enemy.Eid == null)
+            {
+                return;
             }
             int previous = PlayerContext.Enter(slot);
             try

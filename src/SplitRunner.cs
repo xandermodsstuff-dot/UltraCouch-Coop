@@ -117,6 +117,7 @@ namespace UltrakillSplitscreen
             session.CatchUpActivation();
             session.SyncSharedAssists();
             SplitRooms.Tick();
+            SplitEnemies.RepointWoken();
             if (Time.frameCount % 120 == 0)
             {
                 ContextPatcher.SweepLateTypes(session.P2.Root);

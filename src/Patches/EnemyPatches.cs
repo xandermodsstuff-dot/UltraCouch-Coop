@@ -325,4 +325,36 @@ namespace UltrakillSplitscreen
             SplitHurtZones.ResetPlayerCooldown(__instance);
         }
     }
+
+    /// <summary>
+    /// A shot an enemy fired (at either player) that a player punches back becomes that player's: its hits, kills
+    /// and style are theirs, and friendly fire treats it as theirs.
+    /// </summary>
+    [HarmonyPatch]
+    internal static class ParriedShotPatch
+    {
+        private static IEnumerable<MethodBase> TargetMethods()
+        {
+            yield return AccessTools.Method(typeof(Punch), "ParryProjectile");
+            yield return AccessTools.Method(typeof(Cannonball), nameof(Cannonball.Launch));
+        }
+
+        private static void Postfix(object[] __args, object __instance)
+        {
+            if (!PlayerContext.Active || PlayerContext.Actor != PlayerContext.ActorKind.Player)
+            {
+                return;
+            }
+            Component shot = __instance as Cannonball ?? (__args.Length > 0 ? __args[0] as Component : null);
+            if (shot == null)
+            {
+                return;
+            }
+            Owners.MarkSpawned(shot.gameObject, PlayerContext.Current, true);
+            if (PlayerContext.Current == PlayerContext.P2)
+            {
+                ContextPatcher.PatchTypesUnder(shot.gameObject);
+            }
+        }
+    }
 }

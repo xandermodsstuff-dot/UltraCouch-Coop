@@ -94,6 +94,15 @@ namespace UltrakillSplitscreen
                 }
                 return new { from = from.ToString("F1"), to = target.ToString("F1") };
             });
+            DevBridge.Register("arena", args =>
+            {
+                // arena <path>: starts a level arena (its doors lock and its enemies wake), as walking into it does.
+                string path = string.Join(" ", args);
+                ActivateArena arena = UnityEngine.Object.FindObjectsOfType<ActivateArena>(true).FirstOrDefault(a => Dump.PathOf(a.transform) == path)
+                    ?? throw new ArgumentException("no arena " + path);
+                arena.Activate();
+                return new { arena.activated, enemies = arena.enemies.Length };
+            });
             DevBridge.Register("hurtzone", args =>
             {
                 // hurtzone <atPlayer> <damage> | hurtzone off: a 3 m damage zone (like lava) where a player stands.

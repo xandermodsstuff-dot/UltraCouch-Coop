@@ -247,6 +247,21 @@ def attacks():
     heal()
 
 
+def level_arena():
+    """The level's own enemies: 1-1's first arena, woken with only player 2 there, goes after player 2."""
+    ok("doorpass 1 LargeDoor")
+    wait(1.5)
+    place(1, 0.0)
+    paths = sorted(x["path"] for x in ok("find ActivateArena"))
+    ok(f"goto 2 ActivateArena {paths.index('1 - First Field/1 Stuff/Enemies/Trigger')}")
+    wait(1.0)
+    ok('arena "1 - First Field/1 Stuff/Enemies/Trigger"')
+    wait(2.5)
+    targets = [e["target"] for e in enemies()]
+    ok("killenemies")
+    check("1-1's first arena wakes up after player 2, the player who's there", len(targets) >= 5 and all(t == 2 for t in targets), str(targets))
+
+
 def cheats():
     """The game's 'enemies ignore player' and 'blind enemies' cheats work for both players."""
     for cheat, label in (("ignoreplayer", "Enemies ignore player"), ("blind", "Blind enemies")):
@@ -324,6 +339,9 @@ def main():
     if not all(alive()):
         fresh_level()
     attacks()
+    fresh_level()
+    level_arena()
+    fresh_level()
     enemy_types()
     return report()
 
