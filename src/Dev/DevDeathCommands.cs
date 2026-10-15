@@ -7,6 +7,8 @@ namespace UltrakillSplitscreen
     /// <summary>Test bridge commands for death and revive.</summary>
     internal static class DevDeathCommands
     {
+        private static GameObject testZone;
+
         public static void Register()
         {
             DevBridge.Register("death", args =>
@@ -57,6 +59,26 @@ namespace UltrakillSplitscreen
                 // revive <player>: revives a downed player now, next to their partner.
                 SplitDeath.Revive(int.Parse(args[0]) - 1);
                 return SplitDeath.DownSlot + 1;
+            });
+            DevBridge.Register("deathzone", args =>
+            {
+                // deathzone <player> | deathzone off: an instant-kill zone (like a pit or a saw) where a player stands.
+                UnityEngine.Object.Destroy(testZone);
+                if (args[0] == "off")
+                {
+                    return "removed";
+                }
+                SplitSession session = SplitSession.Current ?? throw new InvalidOperationException("not split");
+                PlayerRig rig = session.Rigs[int.Parse(args[0]) - 1];
+                testZone = new GameObject("Splitscreen test death zone");
+                testZone.SetActive(false);
+                testZone.transform.position = rig.Movement.transform.position;
+                BoxCollider box = testZone.AddComponent<BoxCollider>();
+                box.isTrigger = true;
+                box.size = Vector3.one * 2f;
+                testZone.AddComponent<DeathZone>();
+                testZone.SetActive(true);
+                return testZone.transform.position.ToString("F1");
             });
             DevBridge.Register("spot", args =>
             {

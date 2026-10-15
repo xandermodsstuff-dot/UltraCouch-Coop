@@ -160,4 +160,60 @@ namespace UltrakillSplitscreen
             return __exception;
         }
     }
+
+    /// <summary>
+    /// Instant-kill zones (pits, saws) kill the player who touched them: the game remembered the first player to
+    /// touch one and hurt them on every later touch.
+    /// </summary>
+    [HarmonyPatch(typeof(DeathZone), "GotHit")]
+    internal static class DeathZoneHitPatch
+    {
+        private static readonly AccessTools.FieldRef<DeathZone, NewMovement> Player = AccessTools.FieldRefAccess<DeathZone, NewMovement>("pm");
+
+        private static void Prefix(DeathZone __instance, Collider other)
+        {
+            SplitSession session = SplitSession.Current;
+            int slot = PlayerContext.Active && session != null && other != null ? Owners.BodyOf(other) : Owners.None;
+            if (slot >= 0)
+            {
+                Player(__instance) = session.Rigs[slot].Movement;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Zones that also catch a player who fell below them (without touching) look at both players; the game looked
+    /// at the one player it found when the zone started.
+    /// </summary>
+    [HarmonyPatch(typeof(DeathZone), "SlowUpdate")]
+    internal static class DeathZoneFallPatch
+    {
+        private static readonly AccessTools.FieldRef<DeathZone, Transform> Player = AccessTools.FieldRefAccess<DeathZone, Transform>("player");
+        private static readonly Action<DeathZone, Collider> GotHit = AccessTools.MethodDelegate<Action<DeathZone, Collider>>(AccessTools.Method(typeof(DeathZone), "GotHit"));
+
+        private static void Prefix(DeathZone __instance)
+        {
+            SplitSession session = SplitSession.Current;
+            if (!PlayerContext.Active || session == null)
+            {
+                return;
+            }
+            // The game's own check below handles player 1.
+            Player(__instance) = session.P1.Movement.transform;
+            NewMovement p2 = session.P2.Movement;
+            if (__instance.checkForPlayerOutsideTrigger && __instance.gameObject.activeInHierarchy && !p2.dead
+                && p2.transform.position.y < __instance.transform.position.y)
+            {
+                int previous = PlayerContext.Enter(PlayerContext.P2);
+                try
+                {
+                    GotHit(__instance, p2.playerCollider);
+                }
+                finally
+                {
+                    PlayerContext.Exit(previous);
+                }
+            }
+        }
+    }
 }

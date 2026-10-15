@@ -308,8 +308,8 @@ def enemy_types():
         before = hp()
         ok(f"spawnat {enemy_type} 0 0 {START[2] + 14} 180")
         first = None
-        # Turrets charge for a while before their first shot.
-        for _ in range(20 if enemy_type == "Turret" else 12):
+        # Turrets charge, and V2 sometimes slides around, for a while before the first shot.
+        for _ in range(20 if enemy_type in ("Turret", "V2") else 12):
             wait(0.5)
             found = [e for e in enemies() if e["type"] == enemy_type]
             if found and first is None:
