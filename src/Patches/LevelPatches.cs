@@ -166,6 +166,9 @@ namespace UltrakillSplitscreen
             yield return AccessTools.Method(typeof(DoorLightsHider), "SlowUpdate");
         }
 
+        // First in, last out: these must nest around the current-player wrapper on the same method (patches of
+        // equal priority restore in the order they switched, so the later restore would win with a stale player).
+        [HarmonyPriority(Priority.First)]
         private static void Prefix(Component __instance, out int __state)
         {
             __state = PlayerContext.Current;
@@ -176,6 +179,7 @@ namespace UltrakillSplitscreen
             }
         }
 
+        [HarmonyPriority(Priority.Last)]
         private static Exception Finalizer(Exception __exception, int __state)
         {
             PlayerContext.Exit(__state);

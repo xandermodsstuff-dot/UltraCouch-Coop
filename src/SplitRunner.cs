@@ -13,6 +13,9 @@ namespace UltrakillSplitscreen
     {
         public static bool IsSplit => SplitSession.Current != null;
 
+        /// <summary>Frames that ended with the current-player switch not put back (a bug if it ever goes up).</summary>
+        public static int ContextLeaks { get; private set; }
+
         private void OnEnable()
         {
             SceneManager.sceneLoaded += this.OnSceneLoaded;
@@ -77,9 +80,23 @@ namespace UltrakillSplitscreen
             // Every wrapped method switches back when it ends, so between frames the baseline player must be current.
             if (PlayerContext.Active && PlayerContext.Current != PlayerContext.Baseline)
             {
-                Plugin.Log.LogWarning($"Current player was left on player {PlayerContext.Current + 1} between frames; switching back");
+                if (ContextLeaks++ < 20)
+                {
+                    Plugin.Log.LogWarning($"Current player was left on player {PlayerContext.Current + 1} between frames; switching back");
+                }
                 PlayerContext.Exit(PlayerContext.Baseline);
             }
+            if (PlayerContext.Depth != 0 || PlayerContext.Actor != PlayerContext.ActorKind.None)
+            {
+                if (ContextLeaks++ < 20)
+                {
+                    Plugin.Log.LogWarning($"Context depth {PlayerContext.Depth} / actor {PlayerContext.Actor} left over between frames; reset");
+                }
+                PlayerContext.Depth = 0;
+                PlayerContext.Actor = PlayerContext.ActorKind.None;
+            }
+            // Enemies pick their targets before their own frame runs.
+            SplitEnemies.Tick();
         }
 
         private void LateUpdate()

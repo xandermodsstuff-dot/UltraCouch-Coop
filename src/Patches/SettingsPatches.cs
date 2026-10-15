@@ -245,6 +245,7 @@ namespace UltrakillSplitscreen
     [HarmonyPatch(typeof(OptionsManager), nameof(OptionsManager.Pause))]
     internal static class PausePatch
     {
+        [HarmonyPriority(Priority.First)]
         private static void Prefix()
         {
             PlayerContext.Enter(PlayerContext.P1);
@@ -258,6 +259,7 @@ namespace UltrakillSplitscreen
             }
         }
 
+        [HarmonyPriority(Priority.Last)]
         private static Exception Finalizer(Exception __exception)
         {
             PlayerContext.Exit(PlayerContext.Baseline);
@@ -268,6 +270,7 @@ namespace UltrakillSplitscreen
     [HarmonyPatch(typeof(OptionsManager), nameof(OptionsManager.UnPause))]
     internal static class UnpausePatch
     {
+        [HarmonyPriority(Priority.First)]
         private static void Prefix()
         {
             PlayerContext.Enter(PlayerContext.P1);
@@ -281,6 +284,7 @@ namespace UltrakillSplitscreen
             }
         }
 
+        [HarmonyPriority(Priority.Last)]
         private static Exception Finalizer(Exception __exception)
         {
             PlayerContext.Exit(PlayerContext.Baseline);

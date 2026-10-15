@@ -19,6 +19,9 @@ namespace UltrakillSplitscreen
 
         public int Count => this.map.Count;
 
+        /// <summary>Every original object and its twin.</summary>
+        public IEnumerable<KeyValuePair<Object, Object>> Pairs => this.map;
+
         /// <summary>Maps every object and component in <paramref name="from"/> to its twin in <paramref name="to"/>.</summary>
         public void AddTree(Transform from, Transform to)
         {

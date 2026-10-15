@@ -1,0 +1,250 @@
+using System;
+using System.Collections.Generic;
+using System.Reflection;
+using System.Reflection.Emit;
+using HarmonyLib;
+using UnityEngine;
+using Object = UnityEngine.Object;
+
+namespace UltrakillSplitscreen
+{
+    /// <summary>An enemy switching on picks its target before its own code runs (<see cref="SplitEnemies"/>).</summary>
+    [HarmonyPatch(typeof(EnemyIdentifier), "OnEnable")]
+    internal static class EnemyActivatedPatch
+    {
+        [HarmonyPriority(Priority.First)]
+        private static void Prefix(EnemyIdentifier __instance)
+        {
+            if (PlayerContext.Active && SplitSession.Current != null)
+            {
+                SplitEnemies.Activated(__instance);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Ray attacks hurt the player their ray hit (<see cref="SplitDamage.HitPlayer"/>). Their "is it the player?"
+    /// checks are rewritten to remember which player it was; the damage that follows goes to that player.
+    /// </summary>
+    [HarmonyPatch]
+    internal static class RayAttackPatch
+    {
+        private static readonly MethodInfo CompareTag = AccessTools.Method(typeof(GameObject), nameof(GameObject.CompareTag), new[] { typeof(string) });
+        private static readonly MethodInfo ObjectEquals = AccessTools.Method(typeof(Object), "op_Equality", new[] { typeof(Object), typeof(Object) });
+
+        private static IEnumerable<MethodBase> TargetMethods()
+        {
+            yield return AccessTools.Method(typeof(RevolverBeam), nameof(RevolverBeam.ExecuteHits));
+            yield return AccessTools.Method(typeof(ContinuousBeam), "FixedUpdate");
+            yield return AccessTools.Method(typeof(BeamgunBeam), "Update");
+            yield return AccessTools.Method(typeof(MinosPrime), "AirRaycastAttack");
+            yield return AccessTools.Method(typeof(SisyphusPrime), "DropAttackActivate");
+        }
+
+        private static IEnumerable<CodeInstruction> Transpiler(IEnumerable<CodeInstruction> instructions, MethodBase original)
+        {
+            int replaced = 0;
+            foreach (CodeInstruction instruction in instructions)
+            {
+                if (instruction.Calls(CompareTag))
+                {
+                    instruction.opcode = OpCodes.Call;
+                    instruction.operand = AccessTools.Method(typeof(SplitDamage), nameof(SplitDamage.CompareTag));
+                    replaced++;
+                }
+                else if (instruction.Calls(ObjectEquals))
+                {
+                    instruction.operand = AccessTools.Method(typeof(SplitDamage), nameof(SplitDamage.SamePlayer));
+                    replaced++;
+                }
+                yield return instruction;
+            }
+            if (replaced == 0)
+            {
+                Plugin.Log.LogWarning($"{original.DeclaringType.Name}.{original.Name}: no player-hit checks found; it hurts its target only");
+            }
+        }
+
+        private static void Prefix(out int __state)
+        {
+            __state = SplitDamage.HitPlayer;
+            SplitDamage.HitPlayer = Owners.None;
+        }
+
+        private static Exception Finalizer(Exception __exception, int __state)
+        {
+            SplitDamage.HitPlayer = __state;
+            return __exception;
+        }
+    }
+
+    /// <summary>Damage to a player: friendly fire and ray attacks decide who (if anyone) takes it.</summary>
+    [HarmonyPatch(typeof(NewMovement), nameof(NewMovement.GetHurt))]
+    internal static class PlayerHurtPatch
+    {
+        [HarmonyPriority(Priority.First)]
+        private static bool Prefix(NewMovement __instance, int damage, bool invincible, float scoreLossMultiplier, bool explosion, bool instablack, float hardDamageMultiplier, bool ignoreInvincibility)
+        {
+            return SplitDamage.BeforeHurt(__instance, damage, invincible, scoreLossMultiplier, explosion, instablack, hardDamageMultiplier, ignoreInvincibility);
+        }
+    }
+
+    /// <summary>
+    /// An explosion hits each player once (the game remembers one "hit the player"), and a player's explosion
+    /// only hurts the other player with friendly fire on.
+    /// </summary>
+    [HarmonyPatch(typeof(Explosion), "Collide")]
+    internal static class ExplosionHitPatch
+    {
+        private static readonly AccessTools.FieldRef<Explosion, bool> HasHitPlayer = AccessTools.FieldRefAccess<Explosion, bool>("hasHitPlayer");
+
+        private static void Prefix(Explosion __instance, Collider other, out int __state)
+        {
+            int slot = PlayerContext.Active ? Owners.BodyOf(other) : Owners.None;
+            __state = (SplitDamage.Source + 1) | ((slot + 1) << 4);
+            if (!PlayerContext.Active)
+            {
+                return;
+            }
+            SplitDamage.Source = __instance.enemy ? Owners.None : SplitDamage.OwnerOfDamage(__instance, __instance.sourceWeapon);
+            if (slot >= 0)
+            {
+                HasHitPlayer(__instance) = SplitDamage.AlreadyHit(__instance, slot);
+            }
+        }
+
+        private static Exception Finalizer(Explosion __instance, Exception __exception, int __state)
+        {
+            int slot = (__state >> 4) - 1;
+            if (slot >= 0 && __instance != null)
+            {
+                SplitDamage.SetHit(__instance, slot, HasHitPlayer(__instance));
+            }
+            SplitDamage.Source = (__state & 15) - 1;
+            return __exception;
+        }
+    }
+
+    /// <summary>A shockwave (a stomp, a slam) hits each player once.</summary>
+    [HarmonyPatch(typeof(PhysicalShockwave), "CheckCollision")]
+    internal static class ShockwaveHitPatch
+    {
+        private static void Prefix(PhysicalShockwave __instance, Collider col, out int __state)
+        {
+            __state = PlayerContext.Active ? Owners.BodyOf(col) : Owners.None;
+            if (__state >= 0)
+            {
+                __instance.hasHurtPlayer = SplitDamage.AlreadyHit(__instance, __state);
+            }
+        }
+
+        private static Exception Finalizer(PhysicalShockwave __instance, Exception __exception, int __state)
+        {
+            if (__state >= 0 && __instance != null)
+            {
+                SplitDamage.SetHit(__instance, __state, __instance.hasHurtPlayer);
+            }
+            return __exception;
+        }
+    }
+
+    /// <summary>A melee swing remembers the first player it hit; each hit now looks at the player it touched.</summary>
+    [HarmonyPatch(typeof(SwingCheck2), "CheckCollision")]
+    internal static class SwingHitPatch
+    {
+        private static readonly AccessTools.FieldRef<SwingCheck2, NewMovement> Player = AccessTools.FieldRefAccess<SwingCheck2, NewMovement>("nmov");
+
+        private static void Prefix(SwingCheck2 __instance, Collider other)
+        {
+            if (PlayerContext.Active && Owners.BodyOf(other) >= 0)
+            {
+                Player(__instance) = null;
+            }
+        }
+    }
+
+    /// <summary>A thrown sword's hit lands a moment after it touches a player: on the player it touched.</summary>
+    [HarmonyPatch(typeof(ThrownSword), "OnTriggerEnter")]
+    internal static class ThrownSwordTouchPatch
+    {
+        private static void Postfix(ThrownSword __instance, Collider other)
+        {
+            int slot = PlayerContext.Active ? Owners.BodyOf(other) : Owners.None;
+            if (slot >= 0)
+            {
+                SplitDamage.SetTouched(__instance, slot);
+            }
+        }
+    }
+
+    [HarmonyPatch(typeof(ThrownSword), "RecheckPlayerHit")]
+    internal static class ThrownSwordHitPatch
+    {
+        private static void Prefix(ThrownSword __instance, out int __state)
+        {
+            __state = SplitDamage.HitPlayer;
+            if (PlayerContext.Active)
+            {
+                SplitDamage.HitPlayer = SplitDamage.TouchedBy(__instance);
+            }
+        }
+
+        private static Exception Finalizer(Exception __exception, int __state)
+        {
+            SplitDamage.HitPlayer = __state;
+            return __exception;
+        }
+    }
+
+    /// <summary>
+    /// A Hideous Mass spear sticks into the player it touched (it hurts them and slows them, a moment later), not
+    /// into the Mass's target.
+    /// </summary>
+    [HarmonyPatch(typeof(MassSpear), "OnTriggerEnter")]
+    internal static class MassSpearTouchPatch
+    {
+        private static void Postfix(MassSpear __instance, Collider other)
+        {
+            int slot = PlayerContext.Active ? Owners.BodyOf(other) : Owners.None;
+            if (slot >= 0)
+            {
+                SplitDamage.SetTouched(__instance, slot);
+            }
+        }
+    }
+
+    [HarmonyPatch(typeof(MassSpear), "DelayedPlayerCheck")]
+    internal static class MassSpearHitPatch
+    {
+        private static bool Prefix(MassSpear __instance)
+        {
+            int slot = PlayerContext.Active ? SplitDamage.TouchedBy(__instance) : Owners.None;
+            if (slot < 0)
+            {
+                return true;
+            }
+            int previous = PlayerContext.Enter(slot);
+            try
+            {
+                MassSpearOriginal.DelayedPlayerCheck(__instance);
+            }
+            finally
+            {
+                PlayerContext.Exit(previous);
+            }
+            return false;
+        }
+    }
+
+    /// <summary>The game's own MassSpear.DelayedPlayerCheck, unpatched, so it can run as the player the spear hit.</summary>
+    [HarmonyPatch]
+    internal static class MassSpearOriginal
+    {
+        [HarmonyReversePatch]
+        [HarmonyPatch(typeof(MassSpear), "DelayedPlayerCheck")]
+        public static void DelayedPlayerCheck(MassSpear instance)
+        {
+            throw new NotImplementedException("replaced by Harmony with MassSpear.DelayedPlayerCheck");
+        }
+    }
+}

@@ -26,6 +26,40 @@ namespace UltrakillSplitscreen
         public static long SwitchCount { get; private set; }
 
         /// <summary>
+        /// How many wrapped game methods are running right now. 0 means the engine called straight in (a frame,
+        /// physics, an animation event); more means game code is calling other game code, which keeps the caller's
+        /// player for enemies (see <see cref="SplitOwner.FollowsTarget"/>).
+        /// </summary>
+        public static int Depth;
+
+        /// <summary>Whose code is acting for the current player right now: theirs, or something else's (an enemy's).</summary>
+        public enum ActorKind
+        {
+            /// <summary>Shared code (the level, menus), or code acting for a player it touched.</summary>
+            None,
+
+            /// <summary>The player's own code: their V1, weapons, and what they spawned.</summary>
+            Player,
+
+            /// <summary>An enemy's code (or something it spawned) acting for the player it's after.</summary>
+            Hostile,
+        }
+
+        public static ActorKind Actor;
+
+        /// <summary>The current player and actor, packed so a patch can put both back afterwards.</summary>
+        public static int Save()
+        {
+            return Current | ((int)Actor << 4);
+        }
+
+        public static void Restore(int saved)
+        {
+            Exit(saved & 15);
+            Actor = (ActorKind)(saved >> 4);
+        }
+
+        /// <summary>
         /// Who shared code (menus, level scripts) acts for: player 1, except while the pause menu is open, when it's
         /// the player who opened it. That way the menu's settings pages, controls page and button prompts all work
         /// with the menu owner's controls and settings; gameplay is frozen meanwhile.
@@ -157,6 +191,8 @@ namespace UltrakillSplitscreen
             Active = false;
             Baseline = P1;
             Current = P1;
+            Actor = ActorKind.None;
+            Depth = 0;
             Bindings.Clear();
         }
 

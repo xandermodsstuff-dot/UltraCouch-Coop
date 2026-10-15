@@ -7,23 +7,45 @@ namespace UltrakillSplitscreen
     /// <summary>
     /// A hit on an enemy runs as the player whose weapon made it (PLAN.md 3.6). Kills, style points, weapon
     /// freshness and multikill chains then go to that player's style meter, even when the hit arrives from
-    /// somewhere neutral (a delayed explosion, a chain reaction, a ricochet).
+    /// somewhere neutral (a delayed explosion, a chain reaction, a ricochet). The enemy's own code it calls (its
+    /// death) keeps that player (it counts as game code calling in, see <see cref="PlayerContext.Depth"/>), and the
+    /// enemy turns on whoever hurt it (<see cref="SplitEnemies.HurtBy"/>).
     /// </summary>
     [HarmonyPatch(typeof(EnemyIdentifier), nameof(EnemyIdentifier.DeliverDamage))]
     internal static class DamageOwnerPatch
     {
-        private static void Prefix(GameObject sourceWeapon, out int __state)
+        // First in, last out around any current-player wrapper on the same method (see NearestPlayerPatch).
+        [HarmonyPriority(Priority.First)]
+        private static void Prefix(EnemyIdentifier __instance, GameObject sourceWeapon, out int __state)
         {
-            __state = PlayerContext.Current;
-            if (PlayerContext.Active && sourceWeapon != null)
+            __state = PlayerContext.Save();
+            PlayerContext.Depth++;
+            if (!PlayerContext.Active)
             {
-                PlayerContext.Enter(Owners.Of(sourceWeapon.transform));
+                return;
             }
+            int attacker = Owners.None;
+            SplitOwner owner = sourceWeapon != null ? Owners.OwnerOf(sourceWeapon.transform) : null;
+            if ((object)owner != null && owner.IsPlayers)
+            {
+                attacker = owner.Slot;
+                PlayerContext.Enter(attacker);
+                PlayerContext.Actor = PlayerContext.ActorKind.Player;
+            }
+            else if (PlayerContext.Actor == PlayerContext.ActorKind.Player
+                || (PlayerContext.Actor == PlayerContext.ActorKind.None && SplitDamage.IsPlayerHitter(__instance.hitter)))
+            {
+                // A player's own code hitting it (a punch, a parried shot), or a player's kind of hit from shared code.
+                attacker = PlayerContext.Current;
+            }
+            SplitEnemies.HurtBy(__instance, attacker);
         }
 
+        [HarmonyPriority(Priority.Last)]
         private static Exception Finalizer(Exception __exception, int __state)
         {
-            PlayerContext.Exit(__state);
+            PlayerContext.Depth--;
+            PlayerContext.Restore(__state);
             return __exception;
         }
     }

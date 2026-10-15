@@ -220,10 +220,44 @@ namespace UltrakillSplitscreen
 
         private static void Prefix(Component __instance, out int __state)
         {
-            __state = PlayerContext.Current;
+            __state = PlayerContext.Save();
             if (PlayerContext.Active)
             {
-                PlayerContext.Enter(Owners.Of(__instance));
+                EnterOwner(__instance, PlayerContext.Depth == 0);
+            }
+            PlayerContext.Depth++;
+        }
+
+        /// <summary>
+        /// Switches to a component's owner. An enemy only takes over when the engine called straight in; game code
+        /// calling into it keeps its own player (a player's hit or kill stays theirs).
+        /// </summary>
+        private static void EnterOwner(Component component, bool fromEngine)
+        {
+            if (component == null)
+            {
+                return;
+            }
+            SplitOwner owner = Owners.OwnerOf(component);
+            if ((object)owner == null)
+            {
+                // A player's helper on a shared object (their input manager...), or nobody's.
+                int slot = Owners.Of(component);
+                if (slot >= 0)
+                {
+                    PlayerContext.Enter(slot);
+                    PlayerContext.Actor = PlayerContext.ActorKind.Player;
+                }
+            }
+            else if (!owner.FollowsTarget)
+            {
+                PlayerContext.Enter(owner.Slot);
+                PlayerContext.Actor = owner.IsPlayers ? PlayerContext.ActorKind.Player : PlayerContext.ActorKind.Hostile;
+            }
+            else if (fromEngine)
+            {
+                PlayerContext.Enter(owner.Slot);
+                PlayerContext.Actor = PlayerContext.ActorKind.Hostile;
             }
         }
 
@@ -234,22 +268,31 @@ namespace UltrakillSplitscreen
         /// </summary>
         private static void PhysicsPrefix(Component __instance, object __0, out int __state)
         {
-            __state = PlayerContext.Current;
+            __state = PlayerContext.Save();
+            bool fromEngine = PlayerContext.Depth == 0;
+            PlayerContext.Depth++;
             if (!PlayerContext.Active)
             {
                 return;
             }
             int slot = Owners.BodyOf(__instance);
-            if (slot < 0)
+            if (slot >= 0)
             {
-                Component other = __0 as Component ?? (__0 as Collision)?.collider ?? (Component)(__0 as GameObject)?.transform;
-                slot = Owners.BodyOf(other);
+                PlayerContext.Enter(slot);
+                PlayerContext.Actor = PlayerContext.ActorKind.Player;
+                return;
             }
-            if (slot < 0)
+            Component other = __0 as Component ?? (__0 as Collision)?.collider ?? (Component)(__0 as GameObject)?.transform;
+            slot = Owners.BodyOf(other);
+            if (slot >= 0)
             {
-                slot = Owners.Of(__instance);
+                // Touching a player: acts for them, but it's still whatever it was (an enemy's sword, a hazard).
+                PlayerContext.Enter(slot);
             }
-            PlayerContext.Enter(slot);
+            else
+            {
+                EnterOwner(__instance, fromEngine);
+            }
         }
 
         /// <summary>
@@ -278,17 +321,67 @@ namespace UltrakillSplitscreen
 
         private static void IteratorPrefix(object __instance, out int __state)
         {
-            __state = PlayerContext.Current;
+            __state = PlayerContext.Save();
             if (PlayerContext.Active && IteratorThis.TryGetValue(__instance.GetType(), out FieldInfo self))
             {
-                PlayerContext.Enter(Owners.Of(self.GetValue(__instance) as Component));
+                EnterOwner(self.GetValue(__instance) as Component, PlayerContext.Depth == 0);
             }
+            PlayerContext.Depth++;
         }
 
         private static Exception Finalizer(Exception __exception, int __state)
         {
-            PlayerContext.Exit(__state);
+            PlayerContext.Depth--;
+            PlayerContext.Restore(__state);
             return __exception;
+        }
+
+        /// <summary>
+        /// Level objects whose trigger callbacks decide level flow (checkpoints, the level end, the level-start
+        /// trigger, which has its own handling). They stay as they are until stage 8 decides how two players use them.
+        /// </summary>
+        private static readonly HashSet<string> PhysicsExcluded = new HashSet<string>
+        {
+            "CheckPoint", "FinalPit", "PlayerActivator", "SisyphusPrimeIntro", "PlatformerCameraSetter", "PlatformerEnding",
+            "EndlessGrid",
+        };
+
+        private static bool physicsWrapped;
+
+        /// <summary>
+        /// Wraps the trigger and collision callbacks of every game component type (once per game run), so anything
+        /// that touches a player acts for that player: an enemy's explosion, shockwave, flames or sword hurt the
+        /// player they touched, a pickup goes to whoever picked it up. Without this only types already wrapped for
+        /// a player did, and anything else "touched" player 1 whoever touched it.
+        /// </summary>
+        public static void WrapPhysicsCallbacks()
+        {
+            if (physicsWrapped)
+            {
+                return;
+            }
+            physicsWrapped = true;
+            prefix = prefix ?? new HarmonyMethod(typeof(ContextPatcher), nameof(Prefix));
+            physicsPrefix = physicsPrefix ?? new HarmonyMethod(typeof(ContextPatcher), nameof(PhysicsPrefix));
+            finalizer = finalizer ?? new HarmonyMethod(typeof(ContextPatcher), nameof(Finalizer));
+            Stopwatch watch = Stopwatch.StartNew();
+            int before = PatchedMethods.Count;
+            const BindingFlags flags = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly;
+            foreach (Type type in AccessTools.GetTypesFromAssembly(GameAssembly))
+            {
+                if (type.IsGenericTypeDefinition || !typeof(MonoBehaviour).IsAssignableFrom(type) || PhysicsExcluded.Contains(type.Name))
+                {
+                    continue;
+                }
+                foreach (MethodInfo method in type.GetMethods(flags))
+                {
+                    if (PhysicsMessages.Contains(method.Name) && !method.IsAbstract && method.GetMethodBody() != null && method.GetParameters().Length <= 1)
+                    {
+                        Wrap(method, method.GetParameters().Length == 1 ? physicsPrefix : prefix);
+                    }
+                }
+            }
+            Plugin.Log.LogInfo($"Context patcher: {PatchedMethods.Count - before} trigger/collision callbacks wrapped in {watch.ElapsedMilliseconds} ms");
         }
     }
 }

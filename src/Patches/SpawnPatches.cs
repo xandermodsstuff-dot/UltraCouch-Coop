@@ -12,6 +12,7 @@ namespace UltrakillSplitscreen
     /// Anything created while player 2 is current (their bullets, coins, rockets, nails, explosions) is tagged as
     /// player 2's, so its own code later runs as player 2: a coin ricochets toward player 2's targets, a rocket
     /// freezes with player 2's rocket freeze, and style and screen shake go to player 2 (PLAN.md section 2).
+    /// Player 1's own spawns are tagged too (for friendly fire and kill credit), and spawned enemies get a target.
     /// Unity's Instantiate overloads all funnel into the non-generic ones, except Instantiate&lt;T&gt;(T).
     /// </summary>
     [HarmonyPatch]
@@ -50,18 +51,40 @@ namespace UltrakillSplitscreen
             }
             // Explosions, muzzle flashes and level pieces with lights that light the gun light player 2's gun too.
             ViewIsolation.FixSpawnedLights(original as Object, spawned);
-            if (PlayerContext.Current != PlayerContext.P2)
+            Tag(spawned, original as Object);
+            // Enemies in it (a copy of an enemy, a spawner's wave) follow a target of their own.
+            SplitEnemies.OnSpawned(original as Object, spawned);
+        }
+
+        /// <summary>
+        /// Who a spawned object acts for. A player's own code spawning something makes it that player's (their
+        /// attack). Anything else spawned while acting for player 2 (an enemy's shot at player 2) acts for player 2
+        /// but isn't theirs. Things spawned for player 1 by shared or enemy code stay as the game has them.
+        /// </summary>
+        private static void Tag(GameObject spawned, Object original)
+        {
+            int slot = PlayerContext.Current;
+            bool playersOwn = PlayerContext.Actor == PlayerContext.ActorKind.Player;
+            if (slot != PlayerContext.P2 && !playersOwn)
             {
                 return;
             }
-            // Spawned inside player 2's own tree (weapons under the guns, arms under the fist): already player 2's.
-            if (Owners.Of(spawned.transform) == PlayerContext.P2)
+            // Spawned inside a tree that already has an owner: a player's own (weapons under the guns, arms under
+            // the fist), or an enemy's (it follows the enemy's target).
+            SplitOwner existing = Owners.OwnerOf(spawned.transform);
+            if ((object)existing != null && (existing.FollowsTarget || existing.Slot == slot))
             {
-                ContextPatcher.EnsureTypesForSpawn(original as Object, spawned);
+                if (slot == PlayerContext.P2 || existing.FollowsTarget)
+                {
+                    ContextPatcher.EnsureTypesForSpawn(original, spawned);
+                }
                 return;
             }
-            Owners.MarkSpawned(spawned, PlayerContext.P2);
-            ContextPatcher.EnsureTypesForSpawn(original as Object, spawned);
+            Owners.MarkSpawned(spawned, slot, playersOwn);
+            if (slot == PlayerContext.P2)
+            {
+                ContextPatcher.EnsureTypesForSpawn(original, spawned);
+            }
         }
     }
 }

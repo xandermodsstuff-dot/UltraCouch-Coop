@@ -6,7 +6,7 @@ Same setup as test_stage2.py (TestBridge on, `pad add` before loading a split le
 """
 import sys
 
-from splittest import check, get, ok, players, report, wait
+from splittest import check, get, ok, players, report, track_leaks, wait
 
 
 def hurt_flash():
@@ -19,6 +19,7 @@ def meters():
 
 
 def main():
+    track_leaks()
     # Each player's flat HUD pieces are their own, on their own half.
     for field, label in [("NewMovement hurtScreen", "hurt screen"), ("CameraController parryFlash", "parry flash"),
                          ("UnderwaterController overlay", "underwater tint"), ("CameraFrustumTargeter crosshair", "crosshair")]:

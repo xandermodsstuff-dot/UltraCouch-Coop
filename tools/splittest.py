@@ -5,6 +5,7 @@ import time
 from bridge import send
 
 results = []
+_leaks0 = None
 
 
 def ok(command):
@@ -57,6 +58,15 @@ def check(name, condition, detail=""):
     print(f"{'PASS' if condition else 'FAIL'}  {name}  {detail}")
 
 
+def track_leaks():
+    """Remember the mod's leak counter, so report() can check the current-player switch was always put back."""
+    global _leaks0
+    _leaks0 = ok("state")["contextLeaks"]
+
+
 def report():
+    if _leaks0 is not None:
+        leaks = ok("state")["contextLeaks"] - _leaks0
+        check("the current-player switch was always put back at the end of a frame", leaks == 0, f"{leaks} frames left switched")
     print(f"\n{sum(results)}/{len(results)} passed")
     return 0 if all(results) else 1

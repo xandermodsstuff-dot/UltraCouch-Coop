@@ -13,6 +13,7 @@ namespace UltrakillSplitscreen
             DevInput.Register();
             DevCounters.Register();
             DevLevelCommands.Register();
+            DevEnemyCommands.Register();
             DevBridge.Register("ping", args => new { scene = SceneHelper.CurrentScene, frame = Time.frameCount, split = SplitRunner.IsSplit });
             DevBridge.Register("load", args =>
             {
@@ -335,15 +336,20 @@ namespace UltrakillSplitscreen
                 // wakes it up that far in front of a player. Default: a Filth.
                 PlayerRig rig = Rig(args[0]);
                 string wanted = args.Length > 2 ? args[2] : "Filth";
+                // A level enemy is copied (it's set up for this level); other types come from the game's enemy list.
                 EnemyIdentifier source = Resources.FindObjectsOfTypeAll<EnemyIdentifier>()
                     .Where(e => e.gameObject.scene.IsValid() && !e.dead && e.enemyType.ToString() == wanted)
-                    .FirstOrDefault() ?? throw new InvalidOperationException("no " + wanted + " in this level");
+                    .FirstOrDefault();
+                GameObject original = source != null ? source.gameObject
+                    : MonoSingleton<DefaultReferenceManager>.Instance.GetEnemyPrefab((EnemyType)Enum.Parse(typeof(EnemyType), wanted, true))
+                    ?? throw new InvalidOperationException("no " + wanted + " in this level or the enemy list");
                 Transform eye = rig.MainCamera.transform;
                 Vector3 forward = Vector3.ProjectOnPlane(eye.forward, Vector3.up).normalized;
                 Vector3 position = rig.Movement.transform.position + forward * float.Parse(args[1]);
-                GameObject copy = UnityEngine.Object.Instantiate(source.gameObject, position, Quaternion.LookRotation(-forward));
+                GameObject copy = UnityEngine.Object.Instantiate(original, position, Quaternion.LookRotation(-forward));
                 copy.SetActive(true);
-                return new { spawned = copy.name, position = position.ToString("F1") };
+                EnemyIdentifier eid = copy.GetComponentInChildren<EnemyIdentifier>(true);
+                return new { spawned = copy.name, position = position.ToString("F1"), target = SplitEnemies.TargetOf(eid) + 1, fromLevel = source != null };
             });
             DevBridge.Register("hitenemy", args =>
             {
@@ -439,6 +445,7 @@ namespace UltrakillSplitscreen
                 leaderboardsBlocked = LeaderboardController.LeaderboardsBlocked,
                 canSubmitScores = LeaderboardController.CanSubmitScores,
                 switches = PlayerContext.SwitchCount,
+                contextLeaks = SplitRunner.ContextLeaks,
                 wrappedMethods = ContextPatcher.MethodCount,
                 singletonsNow = new
                 {

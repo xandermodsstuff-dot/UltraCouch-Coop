@@ -9,7 +9,7 @@ them back afterwards (the agent does this).
 import hashlib
 import sys
 
-from splittest import check, get, ok, players, report, turned, wait
+from splittest import check, get, ok, players, report, track_leaks, turned, wait
 
 PREFS = r"D:\SteamLibrary\steamapps\common\ULTRAKILL\Preferences"
 
@@ -45,6 +45,7 @@ def stick_turn():
 
 
 def main():
+    track_leaks()
     prefs_before = (file_hash("Prefs.json"), file_hash("LocalPrefs.json"), file_hash("Binds.json"))
     fov0 = ok("pref float fieldOfView")
 
