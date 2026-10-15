@@ -10,6 +10,7 @@ namespace UltrakillSplitscreen
     {
         private static EnemyIgnorePlayer ignoreCheat;
         private static BlindEnemies blindCheat;
+        private static GameObject testZone;
 
         public static void Register()
         {
@@ -92,6 +93,30 @@ namespace UltrakillSplitscreen
                     PlayerContext.Restore(saved);
                 }
                 return new { from = from.ToString("F1"), to = target.ToString("F1") };
+            });
+            DevBridge.Register("hurtzone", args =>
+            {
+                // hurtzone <atPlayer> <damage> | hurtzone off: a 3 m damage zone (like lava) where a player stands.
+                if (args[0] == "off")
+                {
+                    UnityEngine.Object.Destroy(testZone);
+                    return "removed";
+                }
+                UnityEngine.Object.Destroy(testZone);
+                PlayerRig at = Rig(args[0]);
+                testZone = new GameObject("Splitscreen test hurt zone");
+                testZone.SetActive(false);
+                testZone.transform.position = at.Movement.transform.position;
+                BoxCollider box = testZone.AddComponent<BoxCollider>();
+                box.isTrigger = true;
+                box.size = Vector3.one * 3f;
+                HurtZone zone = testZone.AddComponent<HurtZone>();
+                zone.trigger = true;
+                zone.setDamage = float.Parse(args[1]);
+                zone.hurtCooldown = 1f;
+                zone.affected = AffectedSubjects.All;
+                testZone.SetActive(true);
+                return testZone.transform.position.ToString("F1");
             });
             DevBridge.Register("cheat", args =>
             {

@@ -5,6 +5,7 @@ itself, more than once (players can't come back from death until stage 7, so it 
 
     python tools/test_stage6.py
 """
+import os
 import sys
 
 from splittest import check, get, ok, players, report, track_leaks, wait
@@ -103,6 +104,39 @@ def explosions():
     after = hp()
     check("an enemy's explosion hurts player 2 (friendly fire doesn't protect from enemies)", after[1] < before[1], f"{before} -> {after}")
     wait(2.0)
+    heal()
+
+
+def hazards():
+    """A damage zone (lava, acid, spikes) hurts whoever stands in it, and only them."""
+    place(1, 0.0)
+    place(2, 6.0)
+    wait(1.5)
+    heal()
+    before = hp()
+    ok("hurtzone 2 10")
+    wait(2.5)
+    after = hp()
+    ok("hurtzone off")
+    check("a damage zone under player 2 hurts player 2, not player 1", after[1] < before[1] and after[0] == before[0], f"{before} -> {after}")
+    wait(1.0)
+    heal()
+    before = hp()
+    ok("hurtzone 1 10")
+    wait(2.5)
+    after = hp()
+    ok("hurtzone off")
+    check("a damage zone under player 1 hurts player 1, not player 2", after[0] < before[0] and after[1] == before[1], f"{before} -> {after}")
+    wait(1.0)
+    place(2, 1.0)
+    wait(1.0)
+    heal()
+    before = hp()
+    ok("hurtzone 1 10")
+    wait(2.5)
+    after = hp()
+    ok("hurtzone off")
+    check("a damage zone under both players hurts both", after[0] < before[0] and after[1] < before[1], f"{before} -> {after}")
     heal()
 
 
@@ -233,11 +267,53 @@ def cheats():
         wait(0.5)
 
 
+LOG = os.path.expandvars(r"%APPDATA%\r2modmanPlus-local\ULTRAKILL\profiles\Splitscreen\BepInEx\LogOutput.log")
+
+# Enemy types that attack within a few seconds of spawning in 1-1's first room (bosses with intros left out).
+SWEEP = ["Filth", "Stray", "Schism", "Soldier", "Drone", "Streetcleaner", "Swordsmachine", "Mindflayer", "MaliciousFace",
+         "Cerberus", "HideousMass", "Virtue", "Turret", "Gutterman", "Guttertank", "Mannequin", "Ferryman", "V2",
+         "Providence", "Minotaur"]
+
+
+def log_errors():
+    with open(LOG, encoding="utf-8", errors="replace") as f:
+        return [line.rstrip() for line in f if "Exception" in line]
+
+
+def enemy_types():
+    """Many enemy types: each goes after the player it's near and hurts them, without errors."""
+    for enemy_type in SWEEP:
+        if not all(alive()):
+            fresh_level()
+        heal()
+        place(1, 0.0, START[2] - 3)
+        place(2, 0.0, START[2] + 9)
+        wait(0.5)
+        errors0 = len(log_errors())
+        before = hp()
+        ok(f"spawnat {enemy_type} 0 0 {START[2] + 14} 180")
+        first = None
+        # Turrets charge for a while before their first shot.
+        for _ in range(20 if enemy_type == "Turret" else 12):
+            wait(0.5)
+            found = [e for e in enemies() if e["type"] == enemy_type]
+            if found and first is None:
+                first = found[0]["target"]
+        after = hp()
+        errors = log_errors()[errors0:]
+        ok("killenemies")
+        check(f"{enemy_type}: goes after the nearer player (2) and hurts them, no errors",
+              first == 2 and after[1] < before[1] and not errors,
+              f"first target {first}, hp {before} -> {after}{', ' + errors[0][:120] if errors else ''}")
+        wait(1.0)
+
+
 def main():
     fresh_level()
     track_leaks()
     ok("friendlyfire false")
     explosions()
+    hazards()
     ray_attacks()
     if not all(alive()):
         fresh_level()
@@ -248,6 +324,7 @@ def main():
     if not all(alive()):
         fresh_level()
     attacks()
+    enemy_types()
     return report()
 
 

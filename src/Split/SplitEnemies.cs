@@ -29,6 +29,9 @@ namespace UltrakillSplitscreen
             public float NextCheck;
             public float GrudgeUntil;
             public int Switches;
+
+            /// <summary>Checks in a row its target was out of sight (one blocked look isn't enough to switch).</summary>
+            public int Unseen;
         }
 
         private static readonly Dictionary<EnemyIdentifier, Enemy> Enemies = new Dictionary<EnemyIdentifier, Enemy>();
@@ -116,10 +119,10 @@ namespace UltrakillSplitscreen
             {
                 int spawnedAs = PlayerContext.Current;
                 Enemy enemy = Register(eid, spawnedAs);
-                int slot = Choose(enemy, true);
+                int slot = Choose(enemy, true, out string reason);
                 if (slot != spawnedAs)
                 {
-                    Retarget(enemy, slot);
+                    Retarget(enemy, slot, "spawned, " + reason);
                 }
             }
         }
@@ -135,10 +138,11 @@ namespace UltrakillSplitscreen
             {
                 enemy = Register(eid, PlayerContext.Current);
             }
-            int slot = PlayerContext.Depth > 0 && PlayerContext.Current >= 0 ? PlayerContext.Current : Choose(enemy, true);
+            string reason = "woken by player " + (PlayerContext.Current + 1);
+            int slot = PlayerContext.Depth > 0 && PlayerContext.Current >= 0 ? PlayerContext.Current : Choose(enemy, true, out reason);
             if (slot != enemy.Owner.Slot)
             {
-                Retarget(enemy, slot);
+                Retarget(enemy, slot, "woke up, " + reason);
             }
             enemy.NextCheck = Time.time + 1f;
         }
@@ -153,7 +157,7 @@ namespace UltrakillSplitscreen
             enemy.GrudgeUntil = Time.time + GrudgeSeconds;
             if (enemy.Owner.Slot != slot)
             {
-                Retarget(enemy, slot);
+                Retarget(enemy, slot, $"hurt by player {slot + 1} ({eid.hitter})");
             }
         }
 
@@ -181,10 +185,10 @@ namespace UltrakillSplitscreen
                 {
                     continue;
                 }
-                int slot = Choose(enemy, false);
+                int slot = Choose(enemy, false, out string reason);
                 if (slot != enemy.Owner.Slot)
                 {
-                    Retarget(enemy, slot);
+                    Retarget(enemy, slot, reason);
                 }
             }
         }
@@ -234,10 +238,10 @@ namespace UltrakillSplitscreen
                 {
                     ContextPatcher.PatchTypesUnder(eid.gameObject);
                     Enemy enemy = Register(eid, PlayerContext.P1);
-                    int slot = Choose(enemy, true);
+                    int slot = Choose(enemy, true, out string reason);
                     if (slot != enemy.Owner.Slot)
                     {
-                        Retarget(enemy, slot);
+                        Retarget(enemy, slot, reason);
                     }
                     Plugin.Log.LogInfo($"Enemies: picked up {Dump.PathOf(eid.transform)} late");
                 }
@@ -249,15 +253,17 @@ namespace UltrakillSplitscreen
         /// can see beats one it can't, and the nearer one wins, but the current target keeps it unless the other is
         /// much nearer (or it was hurt by its target recently).
         /// </summary>
-        private static int Choose(Enemy enemy, bool fresh)
+        private static int Choose(Enemy enemy, bool fresh, out string reason)
         {
             int current = enemy.Owner.Slot;
             bool alive1 = Alive(PlayerContext.P1);
             bool alive2 = Alive(PlayerContext.P2);
+            reason = "the other player is down";
             if (alive1 != alive2)
             {
                 return alive1 ? PlayerContext.P1 : PlayerContext.P2;
             }
+            reason = "no change";
             if (!alive1 || session == null)
             {
                 return current;
@@ -278,17 +284,22 @@ namespace UltrakillSplitscreen
             {
                 if (sees[0] != sees[1])
                 {
+                    reason = "only sees one";
                     return sees[0] ? PlayerContext.P1 : PlayerContext.P2;
                 }
+                reason = $"nearest ({distance[0]:F0} m / {distance[1]:F0} m)";
                 return distance[0] <= distance[1] ? PlayerContext.P1 : PlayerContext.P2;
             }
             int other = 1 - current;
-            if (sees[other] && !sees[current])
+            enemy.Unseen = sees[current] ? 0 : enemy.Unseen + 1;
+            if (sees[other] && !sees[current] && enemy.Unseen >= 2)
             {
+                reason = $"lost sight of player {current + 1}, sees player {other + 1}";
                 return other;
             }
             if (sees[other] == sees[current] && distance[other] < distance[current] * Stickiness)
             {
+                reason = $"player {other + 1} much nearer ({distance[other]:F0} m vs {distance[current]:F0} m)";
                 return other;
             }
             return current;
@@ -306,11 +317,14 @@ namespace UltrakillSplitscreen
             return collider != null && collider.enabled ? collider.bounds.center : eid.transform.position + Vector3.up;
         }
 
+        /// <summary>A clear line from the enemy to the player's eyes or to the middle of their body.</summary>
         private static bool CanSee(EnemyIdentifier eid, int slot)
         {
             Vector3 from = Eye(eid);
-            Vector3 to = session.Rigs[slot].MainCamera.transform.position;
-            return !Physics.Linecast(from, to, LayerMaskDefaults.Get(LMD.Environment), QueryTriggerInteraction.Ignore);
+            LayerMask environment = LayerMaskDefaults.Get(LMD.Environment);
+            PlayerRig rig = session.Rigs[slot];
+            return !Physics.Linecast(from, rig.MainCamera.transform.position, environment, QueryTriggerInteraction.Ignore)
+                || !Physics.Linecast(from, rig.Movement.transform.position, environment, QueryTriggerInteraction.Ignore);
         }
 
         /// <summary>
@@ -318,7 +332,7 @@ namespace UltrakillSplitscreen
         /// remembered about the old player (some enemies keep "the player" from when they woke up) is pointed at the
         /// new player's twin, and a target it holds for the old player is made again for the new one.
         /// </summary>
-        private static void Retarget(Enemy enemy, int slot)
+        private static void Retarget(Enemy enemy, int slot, string reason)
         {
             int from = enemy.Owner.Slot;
             enemy.Owner.Slot = slot;
@@ -326,6 +340,10 @@ namespace UltrakillSplitscreen
             if (from < 0 || from == slot || enemy.Eid == null)
             {
                 return;
+            }
+            if (enemy.Eid.isActiveAndEnabled)
+            {
+                Plugin.Log.LogInfo($"Enemies: {enemy.Eid.name} now after player {slot + 1}: {reason}");
             }
             int previous = PlayerContext.Enter(slot);
             try

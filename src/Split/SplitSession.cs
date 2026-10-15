@@ -78,6 +78,7 @@ namespace UltrakillSplitscreen
             SplitRooms.End();
             SplitEnemies.End();
             SplitDamage.End();
+            SplitHurtZones.End();
             ViewIsolation.End();
             PlayerContext.End();
             SplitSettings.End();

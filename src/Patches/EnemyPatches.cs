@@ -247,4 +247,82 @@ namespace UltrakillSplitscreen
             throw new NotImplementedException("replaced by Harmony with MassSpear.DelayedPlayerCheck");
         }
     }
+
+    /// <summary>Damage zones (lava, acid, spikes) hurt each player inside them (<see cref="SplitHurtZones"/>).</summary>
+    [HarmonyPatch(typeof(HurtZone), "Enter")]
+    internal static class HurtZoneEnterPatch
+    {
+        private static bool Prefix(HurtZone __instance, Collider other)
+        {
+            return !PlayerContext.Active || SplitSession.Current == null || other == null || SplitHurtZones.Touched(__instance, other, true);
+        }
+    }
+
+    [HarmonyPatch(typeof(HurtZone), "Exit")]
+    internal static class HurtZoneExitPatch
+    {
+        private static bool Prefix(HurtZone __instance, Collider other)
+        {
+            return !PlayerContext.Active || SplitSession.Current == null || other == null || SplitHurtZones.Touched(__instance, other, false);
+        }
+    }
+
+    [HarmonyPatch(typeof(HurtZone), "FixedUpdate")]
+    internal static class HurtZoneStepPatch
+    {
+        private static bool Prefix(HurtZone __instance)
+        {
+            if (!PlayerContext.Active || SplitSession.Current == null)
+            {
+                return true;
+            }
+            SplitHurtZones.FixedUpdate(__instance);
+            return false;
+        }
+    }
+
+    [HarmonyPatch(typeof(HurtZone), "OnDisable")]
+    internal static class HurtZoneDisablePatch
+    {
+        private static void Postfix(HurtZone __instance)
+        {
+            SplitHurtZones.Disabled(__instance);
+        }
+    }
+
+    /// <summary>The game's own HurtZone.FixedUpdate, unpatched, so it can run once per player.</summary>
+    [HarmonyPatch]
+    internal static class HurtZoneOriginal
+    {
+        [HarmonyReversePatch]
+        [HarmonyPatch(typeof(HurtZone), "FixedUpdate")]
+        public static void FixedUpdate(HurtZone instance)
+        {
+            throw new NotImplementedException("replaced by Harmony with HurtZone.FixedUpdate");
+        }
+    }
+
+    /// <summary>Flames remember when they last burned each player, not "the player" (<see cref="SplitHurtZones"/>).</summary>
+    [HarmonyPatch(typeof(HurtCooldownCollection), nameof(HurtCooldownCollection.TryHurtCheckPlayer))]
+    internal static class FlameCooldownPatch
+    {
+        private static bool Prefix(HurtCooldownCollection __instance, bool autoUpdate, ref bool __result)
+        {
+            if (!PlayerContext.Active)
+            {
+                return true;
+            }
+            __result = SplitHurtZones.TryHurtPlayer(__instance, autoUpdate);
+            return false;
+        }
+    }
+
+    [HarmonyPatch(typeof(HurtCooldownCollection), nameof(HurtCooldownCollection.ResetPlayerCooldown))]
+    internal static class FlameCooldownResetPatch
+    {
+        private static void Postfix(HurtCooldownCollection __instance)
+        {
+            SplitHurtZones.ResetPlayerCooldown(__instance);
+        }
+    }
 }
