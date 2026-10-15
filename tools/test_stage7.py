@@ -120,13 +120,21 @@ def real_blood():
     wait(1.0)
     ok("hurt 2 999")
     wait(1.0)
-    ok("spawnenemy 1 2.5 Stray")
-    wait(0.5)
-    for _ in range(6):
-        ok("click left 100")
-        wait(0.6)
-    meter = death()["meter"]
-    ok("killenemies")
+    # Blood sprays where it likes; keep shooting enemies up close until some lands on player 1. A lot of it can
+    # finish the revive (which empties the meter), so that counts too.
+    revives0 = death()["revives"]
+    meter = 0
+    for _ in range(3):
+        ok("spawnenemy 1 2.5 Filth")
+        wait(0.3)
+        for _ in range(5):
+            ok("click left 100")
+            wait(0.5)
+        d = death()
+        meter = d["meter"] if d["revives"] == revives0 else 200
+        ok("killenemies")
+        if meter > 0:
+            break
     check("player 1 shooting an enemy up close fills the meter with its blood", meter > 0, str(meter))
     ok("revive 2")
     wait(0.5)

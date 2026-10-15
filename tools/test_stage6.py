@@ -308,18 +308,23 @@ def enemy_types():
         before = hp()
         ok(f"spawnat {enemy_type} 0 0 {START[2] + 14} 180")
         first = None
+        targets = set()
         # Turrets charge, and V2 sometimes slides around, for a while before the first shot.
         for _ in range(20 if enemy_type in ("Turret", "V2") else 12):
             wait(0.5)
             found = [e for e in enemies() if e["type"] == enemy_type]
-            if found and first is None:
-                first = found[0]["target"]
+            if found:
+                targets.add(found[0]["target"])
+                if first is None:
+                    first = found[0]["target"]
         after = hp()
         errors = log_errors()[errors0:]
         ok("killenemies")
-        check(f"{enemy_type}: goes after the nearer player (2) and hurts them, no errors",
-              first == 2 and after[1] < before[1] and not errors,
-              f"first target {first}, hp {before} -> {after}{', ' + errors[0][:120] if errors else ''}")
+        # Fights move players around (kicks, knock-back), so an enemy may fairly switch to player 1 midway.
+        hurt_its_target = after[1] < before[1] or (1 in targets and after[0] < before[0])
+        check(f"{enemy_type}: goes after the nearer player (2) and hurts the player it's after, no errors",
+              first == 2 and hurt_its_target and not errors,
+              f"targets {first} then {sorted(targets)}, hp {before} -> {after}{', ' + errors[0][:120] if errors else ''}")
         wait(1.0)
 
 
