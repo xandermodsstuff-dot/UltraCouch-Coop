@@ -4,8 +4,8 @@ on each half, cutscenes and the level end.
 Same setup as test_stage2.py (TestBridge and SplitWithoutController on). The test adds the virtual controller and
 loads Level 1-1 and Level 0-2 itself, several times.
 
-The level-end check finishes 1-1, and the game saves what a level end saves (unlocks, secrets, shop points; the
-mod keeps the rank out): snapshot the saves before running this and put them back afterwards.
+The level-end check finishes 1-1, and the game saves what a level end saves (unlocks, secrets, shop points, the rank;
+the mod keeps the time out); with the test bridge on that's kept in memory (DevSandbox).
 
     python tools/test_stage8.py
 """

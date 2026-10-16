@@ -58,7 +58,10 @@ namespace UltrakillSplitscreen
             runner.AddComponent<SplitRunner>();
             if (ModConfig.DevBridge.Value)
             {
+                // Tests never write the user's saves or settings (Steam Cloud would upload them).
+                DevSandbox.On = true;
                 runner.AddComponent<DevBridge>();
+                Log.LogInfo("Test bridge on: saves and Prefs.json are kept in memory, not written");
             }
 
             Log.LogInfo($"{Name} {Version} loaded (split layout: {ModConfig.Layout.Value})");

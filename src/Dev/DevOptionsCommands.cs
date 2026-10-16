@@ -291,11 +291,94 @@ namespace UltrakillSplitscreen
                 }
                 return under.inWater;
             });
+            DevBridge.Register("inspect", args =>
+            {
+                // inspect <ComponentType> <path...>: a level object's component settings: its fields, the objects
+                // they point at, and what its events switch on, off or call. For reading level scripts.
+                Type type = typeof(NewMovement).Assembly.GetType(args[0]) ?? throw new ArgumentException("no type " + args[0]);
+                string path = string.Join(" ", args.Skip(1));
+                Component component = Resources.FindObjectsOfTypeAll(type).OfType<Component>()
+                    .FirstOrDefault(c => c.gameObject.scene.IsValid() && Dump.PathOf(c.transform) == path) ?? throw new ArgumentException("not found: " + path);
+                return Fields(component, 0);
+            });
+            DevBridge.Register("freshness", args =>
+            {
+                // freshness <player> [reset]: how fresh (for style) that player's held weapon is; reset makes all fresh.
+                PlayerRig rig = Rig(args[0]);
+                StyleHUD style = rig.Root.GetComponentInChildren<StyleHUD>(true);
+                GunControl gun = rig.Root.GetComponentInChildren<GunControl>(true);
+                int previous = PlayerContext.Enter(rig.Slot);
+                try
+                {
+                    if (args.Length > 1 && args[1] == "reset")
+                    {
+                        style.ResetAllFreshness();
+                    }
+                    return gun.currentWeapon != null ? style.GetFreshnessState(gun.currentWeapon).ToString() : null;
+                }
+                finally
+                {
+                    PlayerContext.Exit(previous);
+                }
+            });
+            DevBridge.Register("sandbox", args => new { DevSandbox.On, DevSandbox.Writes });
             DevBridge.Register("enemyhealth", args => UnityEngine.Object.FindObjectsOfType<EnemyIdentifier>()
                 .Select(e => new { name = e.name, e.health, e.totalHealthModifier, e.dead }).ToArray());
         }
 
         private static readonly HarmonyLib.AccessTools.FieldRef<FistControl, List<GameObject>> SpawnedArms = HarmonyLib.AccessTools.FieldRefAccess<FistControl, List<GameObject>>("spawnedArms");
+
+        private static object Fields(object target, int depth)
+        {
+            Dictionary<string, object> fields = new Dictionary<string, object>();
+            const System.Reflection.BindingFlags flags = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic;
+            for (Type t = target.GetType(); t != null && t != typeof(MonoBehaviour) && t != typeof(object); t = t.BaseType)
+            {
+                foreach (System.Reflection.FieldInfo field in t.GetFields(flags | System.Reflection.BindingFlags.DeclaredOnly))
+                {
+                    if (!field.IsPublic && !field.IsDefined(typeof(SerializeField), false))
+                    {
+                        continue;
+                    }
+                    fields[field.Name] = Value(field.GetValue(target), depth);
+                }
+            }
+            return fields;
+        }
+
+        private static object Value(object value, int depth)
+        {
+            switch (value)
+            {
+                case null:
+                    return null;
+                case UnityEngine.Object unity:
+                    if (unity == null)
+                    {
+                        return "(destroyed)";
+                    }
+                    Transform t = unity is Component c ? c.transform : unity is GameObject g ? g.transform : null;
+                    return t != null ? $"{unity.GetType().Name}: {Dump.PathOf(t)}{(t.gameObject.activeInHierarchy ? "" : " (off)")}" : unity.name;
+                case UnityEngine.Events.UnityEventBase unityEvent:
+                    return Enumerable.Range(0, unityEvent.GetPersistentEventCount()).Select(i =>
+                    {
+                        UnityEngine.Object callTarget = unityEvent.GetPersistentTarget(i);
+                        string where = callTarget is Component cc ? Dump.PathOf(cc.transform) : callTarget is GameObject gg ? Dump.PathOf(gg.transform) : callTarget?.name;
+                        return $"{callTarget?.GetType().Name} {where} . {unityEvent.GetPersistentMethodName(i)}";
+                    }).ToArray();
+                case string text:
+                    return text;
+                case System.Collections.IEnumerable list when !(value is string):
+                    return list.Cast<object>().Take(40).Select(v => Value(v, depth + 1)).ToArray();
+                default:
+                    Type type = value.GetType();
+                    if (depth < 2 && !type.IsPrimitive && !type.IsEnum && type.IsSerializable && type.Namespace == null)
+                    {
+                        return Fields(value, depth + 1);
+                    }
+                    return value.ToString();
+            }
+        }
 
         private static bool[] ParryFlashes()
         {

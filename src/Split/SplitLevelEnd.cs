@@ -31,6 +31,11 @@ namespace UltrakillSplitscreen
         /// <summary>The player who reached the end first, or -1.</summary>
         public static int Finisher { get; private set; } = Owners.None;
 
+        /// <summary>Times the results screen was let go on without player 1 reaching the bottom pit.</summary>
+        public static int ResultsUnstuck { get; private set; }
+
+        private static float completeSince = -1f;
+
         /// <summary>The level end saved the rank with the previous time put back.</summary>
         public static bool TimeKept { get; private set; }
 
@@ -40,6 +45,38 @@ namespace UltrakillSplitscreen
             Ended = false;
             Finisher = Owners.None;
             TimeKept = false;
+            ResultsUnstuck = 0;
+            completeSince = -1f;
+        }
+
+        /// <summary>
+        /// Every frame after the level end: the results screen only goes on to the next level once player 1 has fallen
+        /// into the bottom pit. If the tally has been finished for 10 s and they still haven't (stuck on something,
+        /// moved by a level script), it's let go on anyway, so the level end can never hang.
+        /// </summary>
+        public static void Tick()
+        {
+            if (session == null || !Ended)
+            {
+                return;
+            }
+            FinalRank results = MonoSingleton<StatsManager>.Instance?.fr;
+            if (results == null || !results.isActiveAndEnabled || !results.complete || results.reachedSecondPit)
+            {
+                completeSince = -1f;
+                return;
+            }
+            if (completeSince < 0f)
+            {
+                completeSince = Time.unscaledTime;
+            }
+            else if (Time.unscaledTime - completeSince > 10f)
+            {
+                results.finalPitPos = session.P1.Movement.transform.position;
+                results.reachedSecondPit = true;
+                ResultsUnstuck++;
+                Plugin.Log.LogWarning("Level end: player 1 never reached the bottom pit; the results screen goes on anyway");
+            }
         }
 
         public static void End()

@@ -3,8 +3,8 @@ the parry flash is the parrying player's, water with one player in and one out, 
 player walked away, and a level end saves the rank but not the time.
 
 Same setup as test_stage2.py (TestBridge and SplitWithoutController on). The test adds the virtual controller and
-loads Levels 0-1, 2-1 and 1-1 itself. The rank check writes the save (as a level end does): snapshot the saves before
-running this and put them back afterwards.
+loads Levels 0-1, 2-1 and 1-1 itself. The rank check saves the level as a level end does; with the test bridge on the
+save is kept in memory (DevSandbox), so the user's files aren't touched.
 
     python tools/test_stage8_fixes2.py
 """

@@ -219,6 +219,29 @@ namespace UltrakillSplitscreen
         }
     }
 
+    /// <summary>A weapon builder already built by <see cref="SplitLoadout"/> doesn't build again in its own first frame.</summary>
+    [HarmonyPatch(typeof(GunSetter), "Start")]
+    internal static class PrebuiltGunsPatch
+    {
+        private static bool Prefix(GunSetter __instance)
+        {
+            return !SplitLoadout.Prebuilt.Remove(__instance);
+        }
+    }
+
+    /// <summary>A weapon picked up in a level reaches the partner too (<see cref="SplitLoadout.PickedUp"/>).</summary>
+    [HarmonyPatch(typeof(WeaponPickUp), "GotActivated")]
+    internal static class WeaponPickupPatch
+    {
+        private static void Postfix(WeaponPickUp __instance)
+        {
+            if (PlayerContext.Active)
+            {
+                SplitLoadout.PickedUp(__instance, PlayerContext.Current);
+            }
+        }
+    }
+
     /// <summary>An arm's first build in its own Start isn't a loadout change, so it isn't copied to the partner.</summary>
     [HarmonyPatch(typeof(FistControl), "Start")]
     internal static class ArmsStartPatch

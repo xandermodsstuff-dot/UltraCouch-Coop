@@ -125,6 +125,8 @@ namespace UltrakillSplitscreen
             SplitCutscenes.Tick();
             SplitArenas.Tick();
             SplitRegroup.Tick();
+            SplitLevelEnd.Tick();
+            SplitLoadout.Tick();
             session.HudMirror?.Update();
             HintHud.Apply();
             if (Time.frameCount % 120 == 0)

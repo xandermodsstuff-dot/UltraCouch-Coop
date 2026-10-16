@@ -376,4 +376,72 @@ namespace UltrakillSplitscreen
             }
         }
     }
+
+    /// <summary>
+    /// The results screen sits in player 1's HUD and listened to player 1's fire button only: player 2 pressing
+    /// theirs did nothing, and the level looked stuck at the end. Either player's fire button now skips the tally
+    /// and goes on to the next level, as player 1's does.
+    /// </summary>
+    [HarmonyPatch(typeof(FinalRank), "Update")]
+    internal static class ResultsContinuePatch
+    {
+        private static readonly AccessTools.FieldRef<FinalRank, bool> Skipping = AccessTools.FieldRefAccess<FinalRank, bool>("skipping");
+        private static readonly AccessTools.FieldRef<FinalRank, float> TimeBetween = AccessTools.FieldRefAccess<FinalRank, float>("timeBetween");
+
+        private static void Postfix(FinalRank __instance)
+        {
+            SplitSession session = SplitSession.Current;
+            // The game's own press may have moved on already (the screen switches itself off).
+            if (!PlayerContext.Active || session == null || !__instance.isActiveAndEnabled || Time.timeScale == 0f)
+            {
+                return;
+            }
+            PlayerInput input = session.P2.Input?.InputSource;
+            if (input == null || !input.Fire1.WasPerformedThisFrame)
+            {
+                return;
+            }
+            if (__instance.complete && __instance.reachedSecondPit)
+            {
+                Plugin.Log.LogInfo("Level end: player 2 pressed fire on the results; next level");
+                __instance.LevelChange();
+            }
+            else if (!__instance.complete)
+            {
+                Skipping(__instance) = true;
+                TimeBetween(__instance) = 0.01f;
+            }
+        }
+    }
+
+    /// <summary>
+    /// A level switching the sky on or off (an outdoor area, 4-4's outro) sets "the" camera's clear mode: player 1's.
+    /// Player 2's camera gets the same, or their sky stayed black.
+    /// </summary>
+    [HarmonyPatch(typeof(SkyboxEnabler), nameof(SkyboxEnabler.Activate))]
+    internal static class SkyboxBothPatch
+    {
+        private static void Postfix()
+        {
+            SplitSession session = SplitSession.Current;
+            if (!PlayerContext.Active || session == null)
+            {
+                return;
+            }
+            // Whatever the game just did to the camera it changed (the current player's), the other camera gets too.
+            Camera changed = session.Rigs[PlayerContext.Current]?.MainCamera;
+            if (changed == null)
+            {
+                return;
+            }
+            CameraClearFlags flags = changed.clearFlags;
+            foreach (PlayerRig rig in session.Rigs)
+            {
+                if (rig?.MainCamera != null)
+                {
+                    rig.MainCamera.clearFlags = flags;
+                }
+            }
+        }
+    }
 }
