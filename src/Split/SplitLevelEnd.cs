@@ -13,8 +13,8 @@ namespace UltrakillSplitscreen
     /// <item>A "fake" end that carries on later (a level that continues after a fall) gives player 2 back when the
     /// next level-start trigger activates player 1, next to them.</item>
     /// </list>
-    /// Saving (PLAN.md section 7, question 1): unlocks, secrets and shop points are saved as the game saves them;
-    /// the level's rank isn't, so co-op runs never replace solo ranks.
+    /// Saving (the user's rule, after the stage 8 test): everything is saved as the game saves it (unlocks, secrets,
+    /// shop points and the level's rank, so friends can P-rank a level together) except the level's time.
     /// </summary>
     internal static class SplitLevelEnd
     {
@@ -31,14 +31,15 @@ namespace UltrakillSplitscreen
         /// <summary>The player who reached the end first, or -1.</summary>
         public static int Finisher { get; private set; } = Owners.None;
 
-        public static bool RankSkipped { get; private set; }
+        /// <summary>The level end saved the rank with the previous time put back.</summary>
+        public static bool TimeKept { get; private set; }
 
         public static void Begin(SplitSession current)
         {
             session = current;
             Ended = false;
             Finisher = Owners.None;
-            RankSkipped = false;
+            TimeKept = false;
         }
 
         public static void End()
@@ -127,40 +128,39 @@ namespace UltrakillSplitscreen
             if (!p2.Movement.dead)
             {
                 SplitRegroup.MoveTo(p2, SplitDeath.SpotBeside(session.P1, p2), session.P1.MainCamera.transform.eulerAngles.y);
+                SplitRooms.MovedNextTo(PlayerContext.P2, PlayerContext.P1);
             }
             Plugin.Log.LogInfo("Level end: the level carries on; player 2 is back next to player 1");
         }
 
         /// <summary>
-        /// The game's "save this level's rank" at the end: in split-screen it saves what the game would, except the
-        /// rank (and its time, kills and style): those stay as the save had them. Secrets found are kept.
+        /// The game's "save this level's rank" at the end: in split-screen it saves the game's own record (the rank,
+        /// with its kills and style, replacing the old one only when it's as good or better, as the game does; the
+        /// secrets found) with the level's previous time put back. A level without a saved time keeps none (0).
         /// </summary>
-        public static void SaveWithoutRank()
+        public static void SaveWithoutTime()
         {
             StatsManager stats = MonoSingleton<StatsManager>.Instance;
             if (stats == null || WriteFile == null || CurrentLevelPath == null)
             {
-                Plugin.Log.LogWarning("Level end: can't save secrets without the rank on this game version; nothing saved for the level");
+                Plugin.Log.LogWarning("Level end: can't save the rank without the time on this game version; nothing saved for the level");
                 return;
             }
+            int difficulty = MonoSingleton<PrefsManager>.Instance.GetInt("difficulty");
+            // Read before the game builds its record: it updates the previous record's objects in place.
             RankData previous = GameProgressSaver.GetRank(returnNull: true);
+            RankScoreData previousStats = previous != null && previous.levelNumber == stats.levelNumber && previous.stats != null && difficulty < previous.stats.Length
+                ? previous.stats[difficulty]
+                : null;
+            float previousTime = previousStats != null ? previousStats.time : 0f;
             RankData data = new RankData(stats);
-            if (previous != null && previous.levelNumber == data.levelNumber && previous.ranks != null)
+            if (data.stats != null && difficulty < data.stats.Length && data.stats[difficulty] != null)
             {
-                data.ranks = previous.ranks;
-                data.stats = previous.stats;
-                data.majorAssists = previous.majorAssists;
-            }
-            else
-            {
-                // No solo rank yet: the level stays unranked (-1 is how the level select shows "not done").
-                data.ranks = new[] { -1, -1, -1, -1, -1, -1 };
-                data.stats = new RankScoreData[6];
-                data.majorAssists = new bool[6];
+                data.stats[difficulty].time = previousTime;
             }
             WriteFile.Invoke(null, new object[] { (string)CurrentLevelPath.Invoke(null, null), data });
-            RankSkipped = true;
-            Plugin.Log.LogInfo("Level end: saved secrets for the level; the co-op rank is not saved (solo ranks unchanged)");
+            TimeKept = true;
+            Plugin.Log.LogInfo($"Level end: saved the rank ({(data.ranks != null && difficulty < data.ranks.Length ? data.ranks[difficulty] : -1)}); the level's time stays {previousTime:F2} s");
         }
 
         /// <summary>Stops a player for the rest of the level: no controls, no damage, no weapon.</summary>

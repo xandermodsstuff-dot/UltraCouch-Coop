@@ -183,6 +183,7 @@ namespace UltrakillSplitscreen
             Vector3 spot = SpotBeside(partner, rig);
             float yaw = partner.MainCamera.transform.eulerAngles.y;
             StandUp(rig, spot, yaw, partner.Movement.rb.GetGravityVector(), false);
+            SplitRooms.MovedNextTo(slot, partner.Slot);
             ClearDown();
             Revives++;
             ShowPartnerView(rig, false);

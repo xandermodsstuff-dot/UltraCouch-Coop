@@ -3,8 +3,8 @@
 tab (screen split, enemy and boss health, blood to revive).
 
 Same setup as test_stage2.py (TestBridge and SplitWithoutController on). The test adds the virtual controller and
-loads the main menu and Level 1-1 itself. It changes the mod's options and puts them back to the defaults (side by
-side, normal, 200). It doesn't touch the game's saves or prefs: check with `um backup diff` afterwards.
+loads the main menu and Level 1-1 itself. It changes the mod's options and puts back the ones it found. It doesn't
+touch the game's saves or prefs: check with `um backup diff` afterwards.
 
     python tools/test_stage8_fixes.py
 """
@@ -280,8 +280,20 @@ def new_errors(since):
     return [e for e in errors if "GraphicsSettings.SetColorPalette" not in e]
 
 
+def put_back(found):
+    layout = {"SideBySide": 0, "TopAndBottom": 1}[found["layout"]]
+    health = {"Normal": 0, "Double": 1}[found["enemyHealth"]]
+    ok(f"menuset int splitscreen.layout {layout}")
+    ok(f"menuset int splitscreen.enemyHealth {health}")
+    ok(f"menuset float splitscreen.reviveBlood {found['reviveBlood']}")
+
+
 def main():
     log_start = os.path.getsize(LOG)
+    load("Main Menu", split=False)
+    found = ok("options")
+    # The checks start from the defaults.
+    put_back({"layout": "SideBySide", "enemyHealth": "Normal", "reviveBlood": 200})
     options_tab_main_menu()
     load("Level 1-1")
     track_leaks()
@@ -290,8 +302,9 @@ def main():
     shared_arsenal()
     revive_window()
     enemy_health()
+    put_back(found)
     opts = ok("options")
-    check("options back to the defaults", (opts["layout"], opts["enemyHealth"], opts["reviveBlood"]) == ("SideBySide", "Normal", 200), str(opts))
+    check("options put back as they were", (opts["layout"], opts["enemyHealth"], opts["reviveBlood"]) == (found["layout"], found["enemyHealth"], found["reviveBlood"]), str(opts))
     errors = new_errors(log_start)
     check("no exceptions in the log during the test", not errors, "\n  ".join(errors[:5]))
     return report()

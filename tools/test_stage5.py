@@ -238,7 +238,10 @@ def room_on(name):
 
 
 def rooms():
-    """Bug 3: walking up to a door turns rooms off; with the players apart that included the other player's room."""
+    """
+    Bug 3 (and the "map disappearing" report after stage 8): a door turns rooms off for the player walking through
+    it; a room goes off only once both players have left it behind (passed a door that turns it off).
+    """
     ok("doorpass 1 LargeDoor")
     wait(1.5)
     check("1-1's first big door turns its rooms on", room_on("1 - First Field") and room_on("2 - Indoors"))
@@ -247,13 +250,16 @@ def rooms():
     ok('doorpass 1 "LargeDoor (2)"')
     wait(1.5)
     check("player 1 at the next door leaves player 2's room on", room_on("1 - First Field"))
-    check("and turns off the room nobody's in", not room_on("2 - Indoors"))
+    check("and the room player 2 can still see through the open door", room_on("2 - Indoors"))
     ok('tproom 2 "2 - Indoors"')
     wait(1.0)
-    check("player 2 walking back to a room that was turned off turns it on", room_on("2 - Indoors"))
-    check("and the room player 2 left turns off", not room_on("1 - First Field"))
+    ok('tp 2 0 0.5 253 0')
+    wait(1.0)
+    check("rooms don't go off just because player 2 walked away from them", room_on("2 - Indoors") and room_on("1 - First Field"))
     ok('doorpass 2 "LargeDoor (2)"')
     wait(1.0)
+    check("once player 2 has gone through the same door too, the rooms behind both go off",
+          not room_on("1 - First Field") and not room_on("2 - Indoors"))
     ok('tproom 1 "4 - Altar Field"')
     wait(1.5)
     door = [d for d in ok("rooms")["doors"] if d["path"] == "LargeDoor (2)"][0]

@@ -236,7 +236,7 @@ namespace UltrakillSplitscreen
         }
     }
 
-    /// <summary>Co-op runs save unlocks, secrets and shop points, never the level's rank (PLAN.md 3.14).</summary>
+    /// <summary>Co-op runs save everything the game saves at the level end except the level's time (PLAN.md 3.14).</summary>
     [HarmonyPatch(typeof(GameProgressSaver), nameof(GameProgressSaver.SaveRank))]
     internal static class SaveRankPatch
     {
@@ -246,7 +246,7 @@ namespace UltrakillSplitscreen
             {
                 return true;
             }
-            SplitLevelEnd.SaveWithoutRank();
+            SplitLevelEnd.SaveWithoutTime();
             return false;
         }
     }

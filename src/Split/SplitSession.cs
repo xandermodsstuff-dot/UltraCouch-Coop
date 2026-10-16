@@ -90,6 +90,7 @@ namespace UltrakillSplitscreen
             SplitDamage.End();
             SplitHurtZones.End();
             SplitDeath.End();
+            ParryFlashPatch.Shown.Clear();
             ViewIsolation.End();
             PlayerContext.End();
             SplitSettings.End();

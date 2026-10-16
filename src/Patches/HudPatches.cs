@@ -89,4 +89,44 @@ namespace UltrakillSplitscreen
             SplitSession.Current?.SetPlayer2HudHidden(false);
         }
     }
+
+    /// <summary>
+    /// The parry flash belongs to the game's one clock (TimeController), which holds the flash of the overlay it
+    /// started with: player 1's. A parry shows the parrying player's own flash; each hide (a tenth of a second
+    /// later, in the same order) takes away the flash it belongs to.
+    /// </summary>
+    [HarmonyPatch(typeof(TimeController), nameof(TimeController.ParryFlash))]
+    internal static class ParryFlashPatch
+    {
+        public static readonly AccessTools.FieldRef<TimeController, GameObject> Flash = AccessTools.FieldRefAccess<TimeController, GameObject>("parryFlash");
+
+        /// <summary>Flashes shown and not hidden yet, oldest first.</summary>
+        public static readonly System.Collections.Generic.Queue<GameObject> Shown = new System.Collections.Generic.Queue<GameObject>();
+
+        private static void Prefix(TimeController __instance)
+        {
+            GameObject mine = PlayerContext.Active ? SplitSession.Current?.Overlay?.Piece(PlayerContext.Current, "ParryFlash") : null;
+            if (mine == null)
+            {
+                return;
+            }
+            Flash(__instance) = mine;
+            if (__instance.parryFlashEnabled)
+            {
+                Shown.Enqueue(mine);
+            }
+        }
+    }
+
+    [HarmonyPatch(typeof(TimeController), "HideFlash")]
+    internal static class ParryFlashHidePatch
+    {
+        private static void Prefix(TimeController __instance)
+        {
+            if (ParryFlashPatch.Shown.Count > 0)
+            {
+                ParryFlashPatch.Flash(__instance) = ParryFlashPatch.Shown.Dequeue();
+            }
+        }
+    }
 }

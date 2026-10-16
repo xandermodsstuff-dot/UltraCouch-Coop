@@ -85,6 +85,7 @@ namespace UltrakillSplitscreen
             MoveTo(rig, spot, yaw);
             Count++;
             SplitArenas.JoinedPartner(slot, partner.Slot);
+            SplitRooms.MovedNextTo(slot, partner.Slot);
             Plugin.Log.LogInfo($"Regroup: player {slot + 1} joined player {partner.Slot + 1} at {spot:F1}");
             return true;
         }

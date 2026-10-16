@@ -107,20 +107,23 @@ def main():
     s2 = (get(1, "GunControl", "currentSlotIndex"), get(2, "GunControl", "currentSlotIndex"))
     check("d-pad up swaps player 2 back to the last weapon only", s2 == (before_p1, "1"), f"slots after d-pad up {s2}")
 
-    # Whiplash: R for player 1, a shoulder button for player 2.
-    h1, h2 = get(1, "HookArm", "state"), get(2, "HookArm", "state")
-    ok("key R 300")
-    wait(0.15)
-    h1b, h2b = get(1, "HookArm", "state"), get(2, "HookArm", "state")
-    check("R throws player 1's whiplash only", h1 == "Ready" and h1b != "Ready" and h2b == "Ready", f"p1 {h1}->{h1b}, p2 {h2}->{h2b}")
-    wait(1.5)
-    # The game's controller layout throws the whiplash with both shoulder buttons together.
-    ok("pad button LeftShoulder 300")
-    ok("pad button RightShoulder 300")
-    wait(0.15)
-    h1c, h2c = get(1, "HookArm", "state"), get(2, "HookArm", "state")
-    check("LB+RB throws player 2's whiplash only", h2c != "Ready" and h1c == "Ready", f"p1 {h1c}, p2 {h2c}")
-    wait(1.5)
+    # Whiplash: R for player 1, a shoulder button for player 2 (only if the save slot has it).
+    if get(1, "HookArm", "equipped") != "True":
+        print("skip whiplash: the save slot doesn't have it equipped")
+    else:
+        h1, h2 = get(1, "HookArm", "state"), get(2, "HookArm", "state")
+        ok("key R 300")
+        wait(0.15)
+        h1b, h2b = get(1, "HookArm", "state"), get(2, "HookArm", "state")
+        check("R throws player 1's whiplash only", h1 == "Ready" and h1b != "Ready" and h2b == "Ready", f"p1 {h1}->{h1b}, p2 {h2}->{h2b}")
+        wait(1.5)
+        # The game's controller layout throws the whiplash with both shoulder buttons together.
+        ok("pad button LeftShoulder 300")
+        ok("pad button RightShoulder 300")
+        wait(0.15)
+        h1c, h2c = get(1, "HookArm", "state"), get(2, "HookArm", "state")
+        check("LB+RB throws player 2's whiplash only", h2c != "Ready" and h1c == "Ready", f"p1 {h1c}, p2 {h2c}")
+        wait(1.5)
 
     # Weapon wheel: holding RB opens player 2's own wheel; player 1's camera stays free.
     before = players()

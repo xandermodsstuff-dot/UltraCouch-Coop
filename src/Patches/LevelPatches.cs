@@ -286,4 +286,104 @@ namespace UltrakillSplitscreen
             return false;
         }
     }
+
+    /// <summary>
+    /// A pool of water keeps one "the player is touching me" flag, so with both players in it the second one out
+    /// was never taken out of it (they kept swimming on dry land). Leaving a pool now acts for the player whose
+    /// collider left, with the flag set to whether that player is in it; afterwards the flag says whether anyone is.
+    /// </summary>
+    [HarmonyPatch(typeof(Water), "RemoveFromWater")]
+    internal static class WaterLeavePatch
+    {
+        private static readonly AccessTools.FieldRef<Water, bool> Touching = AccessTools.FieldRefAccess<Water, bool>("isPlayerTouchingWater");
+
+        // First in, last out around any current-player wrapper (see NearestPlayerPatch).
+        [HarmonyPriority(Priority.First)]
+        private static void Prefix(Water __instance, Collider col, out int __state)
+        {
+            __state = -1;
+            SplitSession session = SplitSession.Current;
+            int slot = PlayerContext.Active && session != null && col != null ? Owners.BodyOf(col) : Owners.None;
+            if (slot < 0)
+            {
+                return;
+            }
+            __state = PlayerContext.Save();
+            PlayerContext.Enter(slot);
+            Touching(__instance) = session.Rigs[slot].Movement.touchingWaters.Contains(__instance);
+        }
+
+        [HarmonyPriority(Priority.Last)]
+        private static Exception Finalizer(Water __instance, Exception __exception, int __state)
+        {
+            if (__state >= 0)
+            {
+                PlayerContext.Restore(__state);
+                Touching(__instance) = SplitWater.AnyPlayerIn(__instance);
+            }
+            return __exception;
+        }
+    }
+
+    /// <summary>
+    /// Electricity in water (a zap) hurts "the player" if anyone stands in the water: that was whoever's code made
+    /// the zap, maybe the shooter on dry land. It hurts the players actually in the water, each once.
+    /// </summary>
+    [HarmonyPatch(typeof(EnemyIdentifier), nameof(EnemyIdentifier.Zap))]
+    internal static class WaterZapPatch
+    {
+        [HarmonyPriority(Priority.First)]
+        private static void Prefix(EnemyIdentifier sourceEid, Water sourceWater, out int __state)
+        {
+            __state = -1;
+            int inWater = PlayerContext.Active ? SplitWater.PlayersIn(sourceWater, sourceEid) : 0;
+            if (inWater == 0)
+            {
+                return;
+            }
+            __state = PlayerContext.Save();
+            // The game's own code hurts the current player: make that one of the players in the water.
+            if ((inWater & (1 << PlayerContext.Current)) == 0)
+            {
+                PlayerContext.Enter(1 - PlayerContext.Current);
+            }
+            SplitWater.ZapSecond = inWater & ~(1 << PlayerContext.Current);
+        }
+
+        private static void Postfix(Vector3 position)
+        {
+            int second = SplitWater.ZapSecond;
+            SplitWater.ZapSecond = 0;
+            for (int slot = 0; slot < 2; slot++)
+            {
+                if ((second & (1 << slot)) != 0)
+                {
+                    SplitWater.Shock(slot, position);
+                }
+            }
+        }
+
+        [HarmonyPriority(Priority.Last)]
+        private static Exception Finalizer(Exception __exception, int __state)
+        {
+            if (__state >= 0)
+            {
+                PlayerContext.Restore(__state);
+            }
+            return __exception;
+        }
+    }
+
+    /// <summary>
+    /// The muffled underwater sound is one switch on the game's mixer, and the sound is heard from player 1's
+    /// position (the game has one listener): it follows player 1 going under and coming up.
+    /// </summary>
+    [HarmonyPatch(typeof(AudioMixerController), nameof(AudioMixerController.IsInWater))]
+    internal static class UnderwaterSoundPatch
+    {
+        private static bool Prefix()
+        {
+            return !PlayerContext.Active || PlayerContext.Current == PlayerContext.P1;
+        }
+    }
 }

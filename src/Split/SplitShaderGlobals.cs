@@ -8,9 +8,10 @@ namespace UltrakillSplitscreen
 {
     /// <summary>
     /// Some screen effects are global shader values that the final screen pass reads: the red hurt flash, the
-    /// power-up vignette, the underwater tint and the death fade (PLAN.md 3.2). Set globally, player 2 getting
-    /// hurt would flash both halves. In split-screen those values are kept per player when that player's code
-    /// sets them, and each player's values are applied just before their own cameras draw.
+    /// power-up vignette, the underwater tint and the death fade (PLAN.md 3.2), and the global UNDERWATER switch
+    /// (the underwater look of the world and the screen). Set globally, player 2 getting hurt would flash both
+    /// halves, and one player diving put both views underwater. In split-screen those values are kept per player
+    /// when that player's code sets them, and each player's values are applied just before their own cameras draw.
     /// </summary>
     internal static class SplitShaderGlobals
     {
@@ -19,7 +20,10 @@ namespace UltrakillSplitscreen
             "_HurtScreenColor", "_VignetteColor", "_UnderwaterOverlay", "_Deathness", "_Sharpness",
         };
 
+        private static readonly HashSet<string> PerPlayerKeywords = new HashSet<string> { "UNDERWATER" };
+
         private static readonly Dictionary<string, Color>[] Colors = { new Dictionary<string, Color>(), new Dictionary<string, Color>() };
+        private static readonly Dictionary<string, bool>[] Keywords = { new Dictionary<string, bool>(), new Dictionary<string, bool>() };
         private static readonly Dictionary<string, float>[] Floats = { new Dictionary<string, float>(), new Dictionary<string, float>() };
         private static SplitSession session;
 
@@ -43,6 +47,13 @@ namespace UltrakillSplitscreen
                     Floats[slot][name] = Shader.GetGlobalFloat(name);
                 }
             }
+            foreach (string keyword in PerPlayerKeywords)
+            {
+                for (int slot = 0; slot < 2; slot++)
+                {
+                    Keywords[slot][keyword] = Shader.IsKeywordEnabled(keyword);
+                }
+            }
             Camera.onPreCull += OnPreCull;
         }
 
@@ -54,6 +65,7 @@ namespace UltrakillSplitscreen
                 player = slot + 1,
                 colors = Colors[slot].ToDictionary(p => p.Key, p => p.Value.ToString("F2")),
                 floats = Floats[slot].ToDictionary(p => p.Key, p => p.Value),
+                keywords = Keywords[slot].ToDictionary(p => p.Key, p => p.Value),
             }).ToArray();
         }
 
@@ -71,6 +83,10 @@ namespace UltrakillSplitscreen
                 {
                     Shader.SetGlobalFloat(pair.Key, pair.Value);
                 }
+                foreach (KeyValuePair<string, bool> pair in Keywords[0])
+                {
+                    SetKeyword(pair.Key, pair.Value);
+                }
             }
             session = null;
             foreach (Dictionary<string, Color> table in Colors)
@@ -80,6 +96,42 @@ namespace UltrakillSplitscreen
             foreach (Dictionary<string, float> table in Floats)
             {
                 table.Clear();
+            }
+            foreach (Dictionary<string, bool> table in Keywords)
+            {
+                table.Clear();
+            }
+        }
+
+        public static void EnableKeyword(string keyword)
+        {
+            if (session != null && PlayerContext.Active && PerPlayerKeywords.Contains(keyword))
+            {
+                Keywords[PlayerContext.Current][keyword] = true;
+                return;
+            }
+            Shader.EnableKeyword(keyword);
+        }
+
+        public static void DisableKeyword(string keyword)
+        {
+            if (session != null && PlayerContext.Active && PerPlayerKeywords.Contains(keyword))
+            {
+                Keywords[PlayerContext.Current][keyword] = false;
+                return;
+            }
+            Shader.DisableKeyword(keyword);
+        }
+
+        private static void SetKeyword(string keyword, bool on)
+        {
+            if (on)
+            {
+                Shader.EnableKeyword(keyword);
+            }
+            else
+            {
+                Shader.DisableKeyword(keyword);
             }
         }
 
@@ -146,6 +198,13 @@ namespace UltrakillSplitscreen
                     {
                         Shader.SetGlobalFloat(pair.Key, pair.Value);
                     }
+                    foreach (KeyValuePair<string, bool> pair in Keywords[slot])
+                    {
+                        if (Shader.IsKeywordEnabled(pair.Key) != pair.Value)
+                        {
+                            SetKeyword(pair.Key, pair.Value);
+                        }
+                    }
                     return;
                 }
             }
@@ -158,6 +217,8 @@ namespace UltrakillSplitscreen
     {
         private static readonly MethodInfo SetColor = AccessTools.Method(typeof(Shader), nameof(Shader.SetGlobalColor), new[] { typeof(string), typeof(Color) });
         private static readonly MethodInfo SetFloat = AccessTools.Method(typeof(Shader), nameof(Shader.SetGlobalFloat), new[] { typeof(string), typeof(float) });
+        private static readonly MethodInfo Enable = AccessTools.Method(typeof(Shader), nameof(Shader.EnableKeyword), new[] { typeof(string) });
+        private static readonly MethodInfo Disable = AccessTools.Method(typeof(Shader), nameof(Shader.DisableKeyword), new[] { typeof(string) });
 
         private static IEnumerable<MethodBase> TargetMethods()
         {
@@ -166,7 +227,7 @@ namespace UltrakillSplitscreen
             {
                 foreach (MethodInfo method in AccessTools.GetDeclaredMethods(type))
                 {
-                    if (method.GetMethodBody() != null && PatchProcessor.ReadMethodBody(method).Any(op => Equals(op.Value, SetColor) || Equals(op.Value, SetFloat)))
+                    if (method.GetMethodBody() != null && PatchProcessor.ReadMethodBody(method).Any(op => Equals(op.Value, SetColor) || Equals(op.Value, SetFloat) || Equals(op.Value, Enable) || Equals(op.Value, Disable)))
                     {
                         yield return method;
                     }
@@ -185,6 +246,14 @@ namespace UltrakillSplitscreen
                 else if (instruction.Calls(SetFloat))
                 {
                     instruction.operand = AccessTools.Method(typeof(SplitShaderGlobals), nameof(SplitShaderGlobals.SetGlobalFloat));
+                }
+                else if (instruction.Calls(Enable))
+                {
+                    instruction.operand = AccessTools.Method(typeof(SplitShaderGlobals), nameof(SplitShaderGlobals.EnableKeyword));
+                }
+                else if (instruction.Calls(Disable))
+                {
+                    instruction.operand = AccessTools.Method(typeof(SplitShaderGlobals), nameof(SplitShaderGlobals.DisableKeyword));
                 }
                 yield return instruction;
             }

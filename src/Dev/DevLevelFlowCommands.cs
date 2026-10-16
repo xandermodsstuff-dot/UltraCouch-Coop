@@ -187,7 +187,7 @@ namespace UltrakillSplitscreen
                     overlays = session.Overlay?.Roots.Select(r => r != null && r.GetComponent<Canvas>().enabled).ToArray(),
                     levelEnded = SplitLevelEnd.Ended,
                     finisher = SplitLevelEnd.Finisher + 1,
-                    rankSkipped = SplitLevelEnd.RankSkipped,
+                    timeKept = SplitLevelEnd.TimeKept,
                     cutscene = SplitCutscenes.Active != null ? Dump.PathOf(SplitCutscenes.Active.transform) : null,
                     regroups = SplitRegroup.Count,
                     regroupHeld = SplitRegroup.HeldSeconds,
@@ -408,6 +408,16 @@ namespace UltrakillSplitscreen
                     progress = GameProgressSaver.GetProgress(difficulty),
                     money = GameProgressSaver.GetMoney(),
                 };
+            });
+            DevBridge.Register("saverank", args =>
+            {
+                // saverank <rank> <seconds>: the level end's save, as if the run had ended with that rank (0-6, 12 = P)
+                // and time. Writes the save: snapshot it first.
+                StatsManager stats = MonoSingleton<StatsManager>.Instance;
+                stats.rankScore = int.Parse(args[0]);
+                stats.seconds = float.Parse(args[1]);
+                GameProgressSaver.SaveRank();
+                return SplitLevelEnd.TimeKept;
             });
             DevBridge.Register("doorlayers", args => UnityEngine.Object.FindObjectsOfType<Door>(true)
                 .SelectMany(d => d.GetComponentsInChildren<Collider>(true).Where(c => !c.isTrigger))

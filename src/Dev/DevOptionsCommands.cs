@@ -226,11 +226,82 @@ namespace UltrakillSplitscreen
                     Time.timeScale,
                 };
             });
+            DevBridge.Register("parry", args =>
+            {
+                // parry <player>: that player parries (as a punch into a projectile does); returns which halves' parry
+                // flash is showing right after.
+                PlayerRig rig = Rig(args[0]);
+                int previous = PlayerContext.Enter(rig.Slot);
+                try
+                {
+                    rig.Movement.Parry();
+                }
+                finally
+                {
+                    PlayerContext.Exit(previous);
+                }
+                return ParryFlashes();
+            });
+            DevBridge.Register("parryflash", args => ParryFlashes());
+            DevBridge.Register("water", args =>
+            {
+                // water: the level's pools, and each player's water state (touching, under, the underwater look).
+                SplitSession session = SplitSession.Current ?? throw new InvalidOperationException("not split");
+                return new
+                {
+                    pools = UnityEngine.Object.FindObjectsOfType<Water>().Select(w => new
+                    {
+                        path = Dump.PathOf(w.transform),
+                        center = w.GetComponentInChildren<Collider>() != null ? w.GetComponentInChildren<Collider>().bounds.center.ToString("F1") : null,
+                        size = w.GetComponentInChildren<Collider>() != null ? w.GetComponentInChildren<Collider>().bounds.size.ToString("F0") : null,
+                        playerTouching = w.isPlayerTouchingWater,
+                    }).ToArray(),
+                    players = session.Rigs.Select(r => new
+                    {
+                        player = r.Slot + 1,
+                        touching = r.Movement.touchingWaters.Count,
+                        under = r.Root.GetComponentInChildren<UnderwaterController>(true)?.inWater,
+                    }).ToArray(),
+                    screen = SplitShaderGlobals.Describe(),
+                    muffled = HarmonyLib.Traverse.Create(MonoSingleton<AudioMixerController>.Instance).Field("isUnderWater").GetValue(),
+                };
+            });
+            DevBridge.Register("dive", args =>
+            {
+                // dive <player> on|off: that player's head goes under (or comes out of) the level's first pool, as the
+                // pool's trigger does it.
+                PlayerRig rig = Rig(args[0]);
+                Water pool = UnityEngine.Object.FindObjectsOfType<Water>(true).FirstOrDefault() ?? throw new InvalidOperationException("no water in this level");
+                UnderwaterController under = rig.Root.GetComponentInChildren<UnderwaterController>(true);
+                int previous = PlayerContext.Enter(rig.Slot);
+                try
+                {
+                    if (args[1] == "on")
+                    {
+                        under.EnterWater(pool);
+                    }
+                    else
+                    {
+                        under.OutWater(pool);
+                    }
+                }
+                finally
+                {
+                    PlayerContext.Exit(previous);
+                }
+                return under.inWater;
+            });
             DevBridge.Register("enemyhealth", args => UnityEngine.Object.FindObjectsOfType<EnemyIdentifier>()
                 .Select(e => new { name = e.name, e.health, e.totalHealthModifier, e.dead }).ToArray());
         }
 
         private static readonly HarmonyLib.AccessTools.FieldRef<FistControl, List<GameObject>> SpawnedArms = HarmonyLib.AccessTools.FieldRefAccess<FistControl, List<GameObject>>("spawnedArms");
+
+        private static bool[] ParryFlashes()
+        {
+            PlayerOverlay overlay = SplitSession.Current?.Overlay;
+            return Enumerable.Range(0, 2).Select(slot => overlay?.Piece(slot, "ParryFlash") is GameObject flash && flash.activeSelf).ToArray();
+        }
 
         private static PlayerRig Rig(string player)
         {

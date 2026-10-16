@@ -24,6 +24,13 @@ namespace UltrakillSplitscreen
         {
             return this.halves[slot];
         }
+        /// <summary>One of a player's own overlay pieces (e.g. "ParryFlash"), or null.</summary>
+        public GameObject Piece(int slot, string name)
+        {
+            Transform half = slot >= 0 && slot < 2 ? this.halves[slot] : null;
+            return half != null ? half.Find(name)?.gameObject : null;
+        }
+
         private readonly RectTransform[] halves = new RectTransform[2];
         private readonly List<Transform> movedPieces = new List<Transform>();
         private readonly List<int> movedSiblingIndexes = new List<int>();

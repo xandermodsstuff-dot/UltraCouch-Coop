@@ -40,10 +40,16 @@ namespace UltrakillSplitscreen
                 return;
             }
             target.forcedLoadout = source.forcedLoadout;
-            // Not started yet: its own first build (in its Start) reads the same settings.
             if (target.gunc == null)
             {
-                return;
+                // Never started: in a level that starts unarmed (0-1) it's switched off until a weapon is picked up.
+                // The pickup switched the other player's on and rebuilt it; the same happens here.
+                if (!source.enabled)
+                {
+                    return;
+                }
+                target.gunc = target.GetComponent<GunControl>();
+                target.enabled = true;
             }
             Mirror(partner, () =>
             {

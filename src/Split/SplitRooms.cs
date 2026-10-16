@@ -7,32 +7,34 @@ namespace UltrakillSplitscreen
 {
     /// <summary>
     /// Rooms and doors with two players (PLAN.md 3.11). The game turns whole rooms off to save work: walking up to
-    /// a door turns off the rooms listed on it (<c>Door.deactivatedRooms</c>), which by design are never the room the
-    /// player is in. With two players apart, the other player can be standing in one of them, and their part of the
-    /// map vanished. Here a room the game turns off stays on while a player who wasn't at the door is in or near it,
-    /// and it's turned off once they've left. If such a player walks back to a room that was turned off while they
-    /// were away from the door, it's turned back on, as walking back through its door would.
-    /// A door's trigger also remembers one "player inside" flag; it now stays set while either player is in it, so a
-    /// door can't close on one player because the other walked out.
+    /// a door turns off the rooms listed on it (<c>Door.deactivatedRooms</c>), the ones the player can't see from
+    /// the other side, and opening a door turns its listed rooms on (<c>Door.activatedRooms</c>). With two players
+    /// apart, the other player could be in one of those rooms, or looking at it.
+    /// Each player has their own view of these rooms: what the doors they walked through would have left on or off
+    /// for them alone. A room goes off only when it's off in both players' views; a room a player hasn't met a door
+    /// for yet counts as on for them. So nobody's part of the map vanishes because of where the other player went
+    /// (the first version of this switched a room off once the other player was 15 m away from it, even when they
+    /// could still see it, and on again when they came back: the user's "map disappearing").
+    /// A player moved next to their partner (regroup, revive) takes the partner's view; a checkpoint restart starts
+    /// both afresh. A door's trigger also remembers one "player inside" flag; it now stays set while either player
+    /// is in it, so a door can't close on one player because the other walked out.
     /// </summary>
     internal static class SplitRooms
     {
-        /// <summary>How close (outside its bounds) a player has to be for a room to count as "near".</summary>
+        /// <summary>How close (outside its bounds) a player has to be for a room a level event kept on to count as "near".</summary>
         public const float Margin = 15f;
 
         private const float TickSeconds = 0.25f;
 
-        // Room -> players it's kept on (or watched) for, as a bit mask.
+        // Each player's view of the rooms doors manage: room -> on or off, as their own doors left it. A room isn't
+        // in a player's table until one of their doors decides it (it counts as on).
+        private static readonly Dictionary<GameObject, bool>[] Views = { new Dictionary<GameObject, bool>(), new Dictionary<GameObject, bool>() };
+
+        // Rooms a level event turned off while a player stood in them -> those players: turned off for good once
+        // they've left.
         private static readonly Dictionary<GameObject, int> KeptOn = new Dictionary<GameObject, int>();
-        private static readonly Dictionary<GameObject, int> TurnedOff = new Dictionary<GameObject, int>();
-        private static readonly Dictionary<GameObject, Bounds> RoomBounds = new Dictionary<GameObject, Bounds>();
-
-        // Where a room was when it was turned off: a checkpoint moves its saved copy of a room 10 km away and keeps it
-        // off, and that copy must never be turned back on.
-        private static readonly Dictionary<GameObject, Vector3> OffPosition = new Dictionary<GameObject, Vector3>();
-
-        // Rooms a level event turned off while a player stood in them: turned off for good once they've left.
         private static readonly HashSet<GameObject> EventRooms = new HashSet<GameObject>();
+        private static readonly Dictionary<GameObject, Bounds> RoomBounds = new Dictionary<GameObject, Bounds>();
 
         // Door trigger -> players inside it, as a bit mask.
         private static readonly Dictionary<DoorController, int> DoorUsers = new Dictionary<DoorController, int>();
@@ -45,6 +47,7 @@ namespace UltrakillSplitscreen
         private static readonly Dictionary<int, float[]> ActivatorTouches = new Dictionary<int, float[]>();
 
         private static readonly AccessTools.FieldRef<DoorController, Door> ControllerDoor = AccessTools.FieldRefAccess<DoorController, Door>("dc");
+        private static readonly AccessTools.FieldRef<DoorController, bool> ControllerOpen = AccessTools.FieldRefAccess<DoorController, bool>("open");
 
         /// <summary>The door trigger whose frame is running (it's the one that turns rooms off), or null.</summary>
         public static DoorController RunningController;
@@ -57,7 +60,8 @@ namespace UltrakillSplitscreen
 
         private static float nextTick;
 
-        public static int KeptOnCount => KeptOn.Count;
+        /// <summary>Rooms a door would have turned off that stayed on for the other player's view.</summary>
+        public static int RoomsKept { get; private set; }
 
         /// <summary>Doors kept open because a player stood in them while another door opened.</summary>
         public static int DoorsKeptOpen { get; private set; }
@@ -67,10 +71,10 @@ namespace UltrakillSplitscreen
 
         public static void End()
         {
+            Views[0].Clear();
+            Views[1].Clear();
             KeptOn.Clear();
-            TurnedOff.Clear();
             RoomBounds.Clear();
-            OffPosition.Clear();
             EventRooms.Clear();
             DoorUsers.Clear();
             ActivatorTouches.Clear();
@@ -78,8 +82,30 @@ namespace UltrakillSplitscreen
             RunningController = null;
             OpeningDoor = null;
             RunningActivator = null;
+            RoomsKept = 0;
             DoorsKeptOpen = 0;
             EventRoomsKept = 0;
+        }
+
+        /// <summary>A player was put next to their partner (regroup, revive, a fall): they see what the partner sees.</summary>
+        public static void MovedNextTo(int slot, int partner)
+        {
+            if (slot < 0 || partner < 0 || slot == partner)
+            {
+                return;
+            }
+            Views[slot].Clear();
+            foreach (KeyValuePair<GameObject, bool> pair in Views[partner])
+            {
+                Views[slot][pair.Key] = pair.Value;
+            }
+        }
+
+        /// <summary>A checkpoint restart rebuilt the rooms around both players: both views start afresh.</summary>
+        public static void RestartViews()
+        {
+            Views[0].Clear();
+            Views[1].Clear();
         }
 
         /// <summary>A player walked into a door trigger.</summary>
@@ -96,6 +122,41 @@ namespace UltrakillSplitscreen
             {
                 LastDoors[slot] = door;
                 LastDoorTimes[slot] = Time.time;
+                // The partner standing in the doorway keeps it open, so the game won't run the door's room switching
+                // for this player: do it for them now.
+                if (ControllerOpen(controller) && !door.locked && SplitSession.Current != null)
+                {
+                    PassedOpenDoor(door, slot, DoorUsers[controller]);
+                }
+            }
+        }
+
+        /// <summary>
+        /// A player walked through a door that was already open: their view changes as it would have. Everyone in the
+        /// doorway (<paramref name="inDoorway"/>) is at the door, so the rooms it turns off are behind them.
+        /// </summary>
+        private static void PassedOpenDoor(Door door, int slot, int inDoorway)
+        {
+            foreach (GameObject room in door.activatedRooms ?? new GameObject[0])
+            {
+                if (room != null)
+                {
+                    Views[slot][room] = true;
+                }
+            }
+            foreach (GameObject room in door.deactivatedRooms ?? new GameObject[0])
+            {
+                if (room == null)
+                {
+                    continue;
+                }
+                Views[slot][room] = false;
+                if (room.activeSelf && PlayersSeeing(room, inDoorway) == 0)
+                {
+                    StoreBounds(room);
+                    room.SetActive(false);
+                    Plugin.Log.LogInfo($"Rooms: turned {room.name} off (player {slot + 1} left it behind too)");
+                }
             }
         }
 
@@ -280,59 +341,109 @@ namespace UltrakillSplitscreen
         }
 
         /// <summary>
-        /// Door.Optimize: turns off the door's listed rooms, except those a player who isn't at the door is in or
-        /// near. Players at the door are the ones walking through it; the rooms were chosen with them in mind.
+        /// Door.Optimize: the players at the door (walking through it) see its listed rooms go off, as the game
+        /// intends. A room actually goes off only if it's off in the other player's view too.
         /// </summary>
         public static void Optimize(Door door)
         {
             int atDoor = PlayersAtDoor(door);
-            int others = ~atDoor & AllPlayers;
             foreach (GameObject room in door.deactivatedRooms)
             {
-                if (room == null || !room.activeSelf)
+                if (room == null)
                 {
                     continue;
                 }
-                if (others == 0)
+                for (int slot = 0; slot < 2; slot++)
                 {
-                    room.SetActive(false);
+                    if ((atDoor & (1 << slot)) != 0)
+                    {
+                        Views[slot][room] = false;
+                    }
+                }
+                if (!room.activeSelf)
+                {
                     continue;
                 }
-                int near = PlayersNear(room, others);
-                if (near != 0)
-                {
-                    KeptOn[room] = others;
-                    TurnedOff.Remove(room);
-                    Plugin.Log.LogInfo($"Rooms: kept {room.name} on (player {SlotsText(near)} is there)");
-                }
-                else
+                int seeing = PlayersSeeing(room, atDoor);
+                if (seeing == 0)
                 {
                     StoreBounds(room);
                     room.SetActive(false);
-                    TurnedOff[room] = others;
-                    OffPosition[room] = room.transform.position;
-                    KeptOn.Remove(room);
+                }
+                else
+                {
+                    RoomsKept++;
+                    Plugin.Log.LogInfo($"Rooms: kept {room.name} on (player {SlotsText(seeing)} hasn't left it behind)");
                 }
             }
         }
 
-        /// <summary>Door.Open turns its rooms on: the game wants them on, so they're no longer this class's to manage.</summary>
+        /// <summary>
+        /// Door.Open turns its listed rooms on: on in the view of the players at the door, or of everyone when nobody
+        /// is (an enemy or a level script opened it, and the game turns them on for whoever comes).
+        /// </summary>
         public static void Opened(Door door)
         {
+            int atDoor = RunningController != null && DoorUsers.TryGetValue(RunningController, out int mask) && mask != 0 ? mask : AllPlayers;
             foreach (GameObject room in door.activatedRooms)
             {
-                if (room != null)
+                if (room == null)
                 {
-                    KeptOn.Remove(room);
-                    TurnedOff.Remove(room);
+                    continue;
+                }
+                for (int slot = 0; slot < 2; slot++)
+                {
+                    if ((atDoor & (1 << slot)) != 0)
+                    {
+                        Views[slot][room] = true;
+                    }
                 }
             }
         }
 
-        /// <summary>A few times a second: turn kept rooms off once their players left, and back on when they return.</summary>
+        /// <summary>
+        /// The players for whom a room is on: their doors haven't turned it off, or they're inside it anyway (moved
+        /// there some other way: a teleport the level made, a fall). The players walking through the door get the
+        /// game's own result: a door's trigger sits on the edge of the rooms it turns off.
+        /// </summary>
+        private static int PlayersSeeing(GameObject room, int atDoor)
+        {
+            SplitSession session = SplitSession.Current;
+            int mask = 0;
+            for (int slot = 0; slot < 2; slot++)
+            {
+                NewMovement nm = session?.Rigs[slot]?.Movement;
+                if (nm == null)
+                {
+                    continue;
+                }
+                if (!Views[slot].TryGetValue(room, out bool on) || on)
+                {
+                    mask |= 1 << slot;
+                }
+                else if ((atDoor & (1 << slot)) == 0 && Inside(room, nm.transform.position))
+                {
+                    Views[slot][room] = true;
+                    mask |= 1 << slot;
+                }
+            }
+            return mask;
+        }
+
+        private static bool Inside(GameObject room, Vector3 position)
+        {
+            if (!TryMeasure(room, out Bounds bounds))
+            {
+                return false;
+            }
+            bounds.Expand(2f);
+            return bounds.Contains(position);
+        }
+
+        /// <summary>A few times a second: a room a level event left on under a player goes off once they've left it.</summary>
         public static void Tick()
         {
-            if (Time.unscaledTime < nextTick || (KeptOn.Count == 0 && TurnedOff.Count == 0))
+            if (Time.unscaledTime < nextTick || KeptOn.Count == 0)
             {
                 return;
             }
@@ -350,36 +461,9 @@ namespace UltrakillSplitscreen
                     StoreBounds(room);
                     room.SetActive(false);
                     KeptOn.Remove(room);
-                    if (EventRooms.Remove(room))
-                    {
-                        // A level event wanted it off for good; walking back doesn't bring it back.
-                        Plugin.Log.LogInfo($"Rooms: turned {room.name} off for the level event (everyone left)");
-                        continue;
-                    }
-                    TurnedOff[room] = pair.Value;
-                    OffPosition[room] = room.transform.position;
-                    Plugin.Log.LogInfo($"Rooms: turned {room.name} off (everyone left)");
-                }
-            }
-            foreach (KeyValuePair<GameObject, int> pair in TurnedOff.ToArray())
-            {
-                GameObject room = pair.Key;
-                if (room == null || room.activeSelf || (OffPosition.TryGetValue(room, out Vector3 was) && (room.transform.position - was).sqrMagnitude > 1f))
-                {
-                    // Gone, the game turned it back on itself, or a checkpoint moved it away as its saved copy.
-                    TurnedOff.Remove(room);
-                    OffPosition.Remove(room);
-                }
-                else
-                {
-                    int near = PlayersNear(room, pair.Value);
-                    if (near != 0)
-                    {
-                        room.SetActive(true);
-                        TurnedOff.Remove(room);
-                        KeptOn[room] = pair.Value;
-                        Plugin.Log.LogInfo($"Rooms: turned {room.name} back on (player {SlotsText(near)} came back)");
-                    }
+                    EventRooms.Remove(room);
+                    // The level event wanted it off for good; walking back doesn't bring it back.
+                    Plugin.Log.LogInfo($"Rooms: turned {room.name} off for the level event (everyone left)");
                 }
             }
         }
@@ -395,12 +479,14 @@ namespace UltrakillSplitscreen
         {
             return new
             {
+                // Each player's view: the rooms their doors turned off.
+                offFor = Views.Select(v => v.Where(p => p.Key != null && !p.Value).Select(p => p.Key.name).OrderBy(n => n).ToArray()).ToArray(),
+                roomsKept = RoomsKept,
                 keptOn = KeptOn.Where(p => p.Key != null).Select(p => Dump.PathOf(p.Key.transform)).ToArray(),
                 eventRooms = EventRooms.Where(r => r != null).Select(r => Dump.PathOf(r.transform)).ToArray(),
                 eventRoomsKept = EventRoomsKept,
                 doorsKeptOpen = DoorsKeptOpen,
                 lastDoors = LastDoors.Select((d, i) => d != null ? $"player {i + 1}: {d.name} {Time.time - LastDoorTimes[i]:F0} s ago" : null).ToArray(),
-                turnedOff = TurnedOff.Where(p => p.Key != null).Select(p => Dump.PathOf(p.Key.transform)).ToArray(),
                 doorUsers = DoorUsers.Where(p => p.Key != null && p.Value != 0).Select(p => Dump.PathOf(p.Key.transform) + ": " + SlotsText(p.Value)).ToArray(),
             };
         }

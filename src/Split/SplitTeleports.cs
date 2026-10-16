@@ -47,6 +47,7 @@ namespace UltrakillSplitscreen
             // Only once this frame's physics knows where the moved player is.
             Physics.SyncTransforms();
             SplitRegroup.MoveTo(other, SplitDeath.SpotBeside(moved, other), moved.MainCamera.transform.eulerAngles.y);
+            SplitRooms.MovedNextTo(other.Slot, slot);
             LevelTeleports++;
             Plugin.Log.LogInfo($"Teleports: the level moved player {slot + 1}; player {other.Slot + 1} came along");
         }
@@ -78,6 +79,7 @@ namespace UltrakillSplitscreen
             SplitRegroup.MoveTo(fell, SplitDeath.SpotBeside(partner, fell), partner.MainCamera.transform.eulerAngles.y);
             OutOfBoundsToPartner++;
             SplitArenas.JoinedPartner(slot, partner.Slot);
+            SplitRooms.MovedNextTo(slot, partner.Slot);
             Plugin.Log.LogInfo($"Teleports: player {slot + 1} fell out of bounds; back next to player {partner.Slot + 1}");
         }
     }

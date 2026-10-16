@@ -88,6 +88,7 @@ namespace UltrakillSplitscreen
                 p2.SetParent(null, true);
             }
             SplitArenas.Reset();
+            SplitRooms.RestartViews();
             PlayerContext.Enter(PlayerContext.P1);
         }
 

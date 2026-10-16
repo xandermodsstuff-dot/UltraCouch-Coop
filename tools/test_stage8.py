@@ -351,11 +351,11 @@ def fake_end():
     check("fake end: when the level carries on, player 2 is back next to player 1, playing, and the screen splits again",
           not f["levelEnded"] and f["fullScreen"] == 0 and distance(p[0], p[1]) < 3.5 and all(x["activated"] and not x["levelOver"] for x in f["players"]),
           f"{p} {[(x['activated'], x['levelOver']) for x in f['players']]}")
-    check("fake end: nothing was saved for the level", not f["rankSkipped"])
+    check("fake end: nothing was saved for the level", not f["timeKept"])
 
 
 def level_end():
-    """Player 2 reaches the final pit first: the level ends for both; the rank isn't saved."""
+    """Player 2 reaches the final pit first: the level ends for both; the rank is saved, the time isn't."""
     start_1_1()
     before = ok("rankdata")
     ok(f'setactive "{PIT_1_1}" true')
@@ -370,13 +370,17 @@ def level_end():
     # The results appear line by line; the points go to the save when the last line is up.
     for _ in range(20):
         after = ok("rankdata")
-        if flow()["rankSkipped"] and after["money"] > before["money"]:
+        if flow()["timeKept"] and after["money"] > before["money"]:
             break
         wait(1.0)
     panel = [x for x in ok("uifind FinalRank") if x["path"].startswith("Player/")]
     check("level end: the results screen shows", panel and panel[0]["active"], str(panel))
-    check("level end: the level's saved rank, time, kills and style are unchanged (co-op runs don't save ranks)",
-          flow()["rankSkipped"] and after["ranks"] == before["ranks"] and after["stats"] == before["stats"], f"{before['ranks']} -> {after['ranks']}")
+    d = after["difficulty"]
+    old_time = (before["stats"][d] or "0.0s").split("s")[0]
+    new_time = (after["stats"][d] or "0.0s").split("s")[0]
+    check("level end: the rank is saved as the game saves it (never worse than before); the level's time isn't",
+          flow()["timeKept"] and after["ranks"][d] >= before["ranks"][d] and float(new_time) == float(old_time),
+          f"rank {before['ranks'][d]} -> {after['ranks'][d]}, time {old_time} -> {new_time}")
     check("level end: secrets, unlocks and shop points are still saved", after["secrets"] == before["secrets"] and after["progress"] >= before["progress"] and after["money"] > before["money"],
           f"money {before['money']} -> {after['money']}")
 
