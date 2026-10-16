@@ -63,6 +63,9 @@ namespace UltrakillSplitscreen
             }
         }
 
+        /// <summary>2-S is a visual novel (text and choices, no V1): it plays single-screen.</summary>
+        private const string VisualNovelLevel = "Level 2-S";
+
         private static bool ShouldSplit()
         {
             if (!ModConfig.Enabled.Value)
@@ -70,7 +73,7 @@ namespace UltrakillSplitscreen
                 return false;
             }
             string level = SceneHelper.CurrentScene ?? "";
-            if (!level.StartsWith("Level ", System.StringComparison.Ordinal))
+            if (!level.StartsWith("Level ", System.StringComparison.Ordinal) || level == VisualNovelLevel)
             {
                 return false;
             }

@@ -32,12 +32,36 @@ namespace UltrakillSplitscreen
 
         public static void End()
         {
+            pendingAfterPlatformer = 0f;
             session = null;
         }
+
+        /// <summary>
+        /// Player 2 sits out a platformer section (4-S: player 1 plays it on the whole screen); when player 1 is back
+        /// in V1, player 2 is brought next to them, once the screen has split again.
+        /// </summary>
+        public static void AfterPlatformer()
+        {
+            pendingAfterPlatformer = Time.unscaledTime + 10f;
+        }
+
+        private static float pendingAfterPlatformer;
 
         /// <summary>Every frame: counts how long each player holds the button, and regroups them at 2 s.</summary>
         public static void Tick()
         {
+            if (pendingAfterPlatformer > 0f && session != null)
+            {
+                if (Time.unscaledTime > pendingAfterPlatformer)
+                {
+                    pendingAfterPlatformer = 0f;
+                }
+                else if (SplitView.FullScreenSlot < 0 && Regroup(PlayerContext.P2))
+                {
+                    pendingAfterPlatformer = 0f;
+                    Plugin.Log.LogInfo("Platformer: the platformer part is over; player 2 is back next to player 1");
+                }
+            }
             if (session == null)
             {
                 return;

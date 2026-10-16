@@ -129,4 +129,53 @@ namespace UltrakillSplitscreen
             }
         }
     }
+
+    /// <summary>A level message naming a control: each player's version is worked out (<see cref="SplitHudText"/>).</summary>
+    [HarmonyPatch(typeof(HudMessage), nameof(HudMessage.PlayMessage))]
+    internal static class MessageControlsPatch
+    {
+        private static void Prefix(HudMessage __instance)
+        {
+            if (!PlayerContext.Active)
+            {
+                return;
+            }
+            if (__instance.advancedMessage && __instance.actionReferences != null)
+            {
+                SplitHudText.Prepare(null, null, null, __instance.message, __instance.actionReferences);
+            }
+            else if (__instance.actionReference != null)
+            {
+                SplitHudText.Prepare(__instance.message, __instance.actionReference, __instance.message2, null, null);
+            }
+        }
+    }
+
+    /// <summary>The message box put a message together: its copies on each half show each player's version of it.</summary>
+    [HarmonyPatch(typeof(HudMessageReceiver), "ShowHudMessage")]
+    internal static class MessageShownPatch
+    {
+        private static readonly AccessTools.FieldRef<HudMessageReceiver, string> FullMessage = AccessTools.FieldRefAccess<HudMessageReceiver, string>("fullMessage");
+
+        private static void Postfix(HudMessageReceiver __instance)
+        {
+            if (PlayerContext.Active)
+            {
+                SplitHudText.Showing(__instance.text, FullMessage(__instance));
+            }
+        }
+    }
+
+    /// <summary>The level stats panel opens for either player's stats button, each on their own half (<see cref="SplitLevelStats"/>).</summary>
+    [HarmonyPatch(typeof(LevelStatsEnabler), "Update")]
+    internal static class LevelStatsPatch
+    {
+        private static void Postfix(LevelStatsEnabler __instance)
+        {
+            if (PlayerContext.Active)
+            {
+                SplitLevelStats.AfterEnablerUpdate(__instance);
+            }
+        }
+    }
 }

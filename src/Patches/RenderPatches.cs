@@ -96,6 +96,80 @@ namespace UltrakillSplitscreen
     }
 
     /// <summary>
+    /// The Limbo and space skies are drawn from "the" camera, before it draws (the portal system's per-camera hook, or
+    /// the renderer's when a level has no portal system), for player 1's renderer only: player 2's half showed player
+    /// 1's sky picture, turned the way player 1 looks. Each sky now registers with both players' renderers, and player
+    /// 2's renderer draws them for player 2's camera.
+    /// </summary>
+    [HarmonyPatch]
+    internal static class SkyboxBothRenderersPatch
+    {
+        private static readonly MethodInfo AddLimbo = AccessTools.Method(typeof(PostProcessV2_Handler), "AddLimboSkybox");
+        private static readonly MethodInfo AddSpace = AccessTools.Method(typeof(PostProcessV2_Handler), "AddSpaceSkybox");
+
+        private static IEnumerable<MethodBase> TargetMethods()
+        {
+            yield return AccessTools.Method(typeof(LimboSkybox), "OnEnable");
+            yield return AccessTools.Method(typeof(SpaceSkybox), "OnEnable");
+        }
+
+        private static void Postfix(MonoBehaviour __instance)
+        {
+            if (!PlayerContext.Active)
+            {
+                return;
+            }
+            PostProcessV2_Handler p2 = (PostProcessV2_Handler)PlayerContext.InstanceFor(typeof(PostProcessV2_Handler), PlayerContext.P2);
+            if (p2 != null && p2 != MonoSingleton<PostProcessV2_Handler>.Instance)
+            {
+                (__instance is LimboSkybox ? AddLimbo : AddSpace).Invoke(p2, new object[] { __instance });
+            }
+        }
+
+        /// <summary>A sky that came on before player 2's renderer existed (at the level start) is added to it now.</summary>
+        public static void AddExisting(PostProcessV2_Handler p2)
+        {
+            foreach (LimboSkybox sky in Object.FindObjectsOfType<LimboSkybox>())
+            {
+                AddLimbo.Invoke(p2, new object[] { sky });
+            }
+            foreach (SpaceSkybox sky in Object.FindObjectsOfType<SpaceSkybox>())
+            {
+                AddSpace.Invoke(p2, new object[] { sky });
+            }
+        }
+    }
+
+    /// <summary>The portal system's per-camera hook draws the skies for player 2's camera with player 2's renderer.</summary>
+    [HarmonyPatch(typeof(ULTRAKILL.Portal.PortalManagerV2), "OnPreRenderCallback")]
+    internal static class SkyboxPlayer2CameraPatch
+    {
+        private static readonly MethodInfo RenderSkyboxes = AccessTools.Method(typeof(PostProcessV2_Handler), "RenderSkyboxes");
+
+        /// <summary>Times player 2's skies were drawn, for the test bridge.</summary>
+        public static int Drawn;
+
+        private static void Postfix(Camera cam)
+        {
+            SplitSession session = SplitSession.Current;
+            if (!PlayerContext.Active || session == null || cam == null || cam != session.P2.MainCamera || session.P2.Renderer == null)
+            {
+                return;
+            }
+            int previous = PlayerContext.Enter(PlayerContext.P2);
+            try
+            {
+                RenderSkyboxes.Invoke(session.P2.Renderer, null);
+                Drawn++;
+            }
+            finally
+            {
+                PlayerContext.Exit(previous);
+            }
+        }
+    }
+
+    /// <summary>
     /// Player 2's input manager must never write the game's Binds.json (PLAN.md 3.15); player 2's controller layout
     /// goes to player 2's own file instead.
     /// </summary>

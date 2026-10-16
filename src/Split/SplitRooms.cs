@@ -154,6 +154,8 @@ namespace UltrakillSplitscreen
             }
             ActivatorsPassed[slot].UnionWith(ActivatorsPassed[partner]);
             Floors[slot] = null;
+            // And the partner's fog: they're in the same place now.
+            SplitFog.MovedNextTo(slot, partner);
         }
 
         /// <summary>A checkpoint restart rebuilt the rooms around both players: both views start afresh.</summary>
@@ -163,6 +165,7 @@ namespace UltrakillSplitscreen
             Views[1].Clear();
             Pending.Clear();
             Floors[0] = Floors[1] = null;
+            SplitFog.Restart();
         }
 
         /// <summary>

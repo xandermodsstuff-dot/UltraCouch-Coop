@@ -375,15 +375,149 @@ namespace UltrakillSplitscreen
     }
 
     /// <summary>
-    /// The muffled underwater sound is one switch on the game's mixer, and the sound is heard from player 1's
-    /// position (the game has one listener): it follows player 1 going under and coming up.
+    /// A terminal's screen is used with an invisible pointer in the middle of "the" camera's view and the fire button.
+    /// It acts for the player using a terminal (<see cref="SplitZones.TerminalUser"/>): their view, their fire button
+    /// (a controller's trigger for player 2), and the screen of the terminal they're at. Player 1 if both are.
+    /// The screen's events come from its canvas's camera, player 1's "Shop Camera" (a child of their camera): player 2
+    /// gets their own copy of it.
     /// </summary>
-    [HarmonyPatch(typeof(AudioMixerController), nameof(AudioMixerController.IsInWater))]
-    internal static class UnderwaterSoundPatch
+    [HarmonyPatch]
+    internal static class ShopPointerPatch
     {
-        private static bool Prefix()
+        private static readonly System.Type PointerType = AccessTools.TypeByName("ControllerPointer");
+        private static readonly FieldInfo Raycasters = AccessTools.Field(PointerType, "raycasters");
+
+        // Each terminal's screen, and the camera it had (player 1's).
+        private static readonly Dictionary<ScreenZone, UnityEngine.UI.GraphicRaycaster> Screens = new Dictionary<ScreenZone, UnityEngine.UI.GraphicRaycaster>();
+        private static readonly Dictionary<Canvas, Camera> OriginalCameras = new Dictionary<Canvas, Camera>();
+
+        /// <summary>Who the pointer acted for last, and how many times it ran for a terminal's user, for the test bridge.</summary>
+        public static int LastUser = -1;
+
+        public static int Runs;
+
+        public static void End()
         {
-            return !PlayerContext.Active || PlayerContext.Current == PlayerContext.P1;
+            Screens.Clear();
+            OriginalCameras.Clear();
+            LastUser = -1;
+            Runs = 0;
+        }
+
+        private static MethodBase TargetMethod()
+        {
+            return AccessTools.Method(PointerType, "Update");
+        }
+
+        [HarmonyPriority(Priority.First)]
+        private static void Prefix(out int __state)
+        {
+            __state = -1;
+            SplitSession session = SplitSession.Current;
+            if (!PlayerContext.Active || session == null)
+            {
+                return;
+            }
+            int user = SplitZones.TerminalUser(out ScreenZone zone);
+            if (user < 0)
+            {
+                return;
+            }
+            __state = PlayerContext.Save();
+            PlayerContext.Enter(user);
+            LastUser = user;
+            Runs++;
+            if (!Screens.TryGetValue(zone, out UnityEngine.UI.GraphicRaycaster screen) || screen == null)
+            {
+                screen = zone.GetComponentInChildren<UnityEngine.UI.GraphicRaycaster>(true);
+                Screens[zone] = screen;
+            }
+            if (screen == null)
+            {
+                return;
+            }
+            // The pointer uses the last screen that came on: the one the user is at goes last.
+            if (Raycasters.GetValue(null) is List<UnityEngine.UI.GraphicRaycaster> list && list.Contains(screen) && list[list.Count - 1] != screen)
+            {
+                list.Remove(screen);
+                list.Add(screen);
+            }
+            Canvas canvas = screen.GetComponent<Canvas>();
+            if (canvas == null)
+            {
+                return;
+            }
+            if (!OriginalCameras.TryGetValue(canvas, out Camera original))
+            {
+                original = canvas.worldCamera;
+                OriginalCameras[canvas] = original;
+            }
+            Camera wanted = user == PlayerContext.P1 ? original : Player2Copy(session, original);
+            if (wanted != null && canvas.worldCamera != wanted)
+            {
+                canvas.worldCamera = wanted;
+            }
+        }
+
+        [HarmonyPriority(Priority.Last)]
+        private static Exception Finalizer(Exception __exception, int __state)
+        {
+            if (__state >= 0)
+            {
+                PlayerContext.Restore(__state);
+            }
+            return __exception;
+        }
+
+        /// <summary>Player 2's camera in the place of player 1's <paramref name="camera"/> (same path under the rig), or their main camera.</summary>
+        private static Camera Player2Copy(SplitSession session, Camera camera)
+        {
+            if (camera == null || !camera.transform.IsChildOf(session.P1.Root.transform))
+            {
+                return session.P2.MainCamera;
+            }
+            string path = Dump.PathOf(camera.transform).Substring(Dump.PathOf(session.P1.Root.transform).Length).TrimStart('/');
+            Transform twin = session.P2.Root.transform.Find(path);
+            return twin != null && twin.GetComponent<Camera>() is Camera found ? found : session.P2.MainCamera;
+        }
+    }
+
+    /// <summary>A player walking into a fog area: it's their fog (<see cref="SplitFog"/>).</summary>
+    [HarmonyPatch(typeof(FogEnabler), "OnTriggerEnter")]
+    internal static class FogAreaTouchPatch
+    {
+        private static void Prefix(Collider other, out int __state)
+        {
+            __state = Owners.None;
+            SplitSession session = SplitSession.Current;
+            int slot = PlayerContext.Active && session != null && other != null ? Owners.BodyOf(other) : Owners.None;
+            // The player's own body collider (their other parts touching it don't count, as in the game).
+            if (slot >= 0 && other.transform == session.Rigs[slot].Movement.transform)
+            {
+                __state = slot;
+                SplitFog.BeforeTouch(slot);
+            }
+        }
+
+        private static void Postfix(FogEnabler __instance, int __state)
+        {
+            if (__state >= 0)
+            {
+                SplitFog.AfterTouch(__instance, __state);
+            }
+        }
+    }
+
+    /// <summary>A fog area changing the world's fog: the other player keeps theirs (<see cref="SplitFog"/>).</summary>
+    [HarmonyPatch(typeof(FogEnabler), nameof(FogEnabler.Activate))]
+    internal static class FogAreaActivatePatch
+    {
+        private static void Prefix(FogEnabler __instance)
+        {
+            if (PlayerContext.Active)
+            {
+                SplitFog.BeforeActivate(__instance);
+            }
         }
     }
 }

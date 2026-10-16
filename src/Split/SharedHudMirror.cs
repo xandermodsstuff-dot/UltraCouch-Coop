@@ -7,8 +7,8 @@ using UnityEngine.UI;
 namespace UltrakillSplitscreen
 {
     /// <summary>
-    /// Level messages, tutorial messages, subtitles, boss health bars and the level name sit on the game's one
-    /// full-screen overlay, centred on the whole screen, so in split-screen they sat across the dividing line
+    /// Level messages, tutorial messages, subtitles, boss health bars, the level name and the level stats sit on the
+    /// game's one full-screen overlay, centred on the whole screen, so in split-screen they sat across the dividing line
     /// (PLAN.md 3.4). Each player's half now shows its own copy of them, laid out as on a small screen; the
     /// originals keep doing their work, hidden.
     /// <para>The copies are passive: every frame they take the originals' text, colours, sizes, positions and
@@ -80,7 +80,7 @@ namespace UltrakillSplitscreen
         {
             SharedHudMirror mirror = new SharedHudMirror { overlay = overlay };
             mirror.zones.Add(new Zone { Name = "Bottom", Pieces = new[] { "MessageHud", "CutsceneSkipText", "Subtitles" }, BesideHud = true });
-            mirror.zones.Add(new Zone { Name = "Main", Pieces = new[] { "Boss Healths", "Level Name Popup", "Navmesh Warning" } });
+            mirror.zones.Add(new Zone { Name = "Main", Pieces = new[] { "Boss Healths", "Level Name Popup", "Navmesh Warning", "Level Stats Controller" } });
             Canvas shared = overlay.Shared;
             foreach (Zone zone in mirror.zones)
             {
@@ -147,7 +147,7 @@ namespace UltrakillSplitscreen
                 {
                     foreach (Pair pair in piece.Pairs[slot])
                     {
-                        Sync(pair);
+                        Sync(pair, slot);
                     }
                 }
             }
@@ -461,13 +461,14 @@ namespace UltrakillSplitscreen
             return t.GetComponent<TMP_SubMeshUI>() != null;
         }
 
-        private static void Sync(Pair pair)
+        private static void Sync(Pair pair, int slot)
         {
             if (pair.Src == null || pair.Dst == null)
             {
                 return;
             }
-            bool active = pair.Src.gameObject.activeSelf;
+            // The level stats panel: each half's copy is open while its own player has theirs open.
+            bool active = SplitLevelStats.IsPanel(pair.Src) ? SplitLevelStats.Shows(slot) : pair.Src.gameObject.activeSelf;
             if (pair.Dst.gameObject.activeSelf != active)
             {
                 pair.Dst.gameObject.SetActive(active);
@@ -505,7 +506,13 @@ namespace UltrakillSplitscreen
             }
             if (pair.SrcText != null && pair.DstText != null)
             {
-                if (pair.DstText.text != pair.SrcText.text) pair.DstText.text = pair.SrcText.text;
+                string text = pair.SrcText.text;
+                if (SplitHudText.IsMessageBox(pair.SrcText))
+                {
+                    // A message naming a control: each half names its own player's (SplitHudText).
+                    text = SplitHudText.ForHalf(slot, text);
+                }
+                if (pair.DstText.text != text) pair.DstText.text = text;
                 if (pair.DstText.maxVisibleCharacters != pair.SrcText.maxVisibleCharacters) pair.DstText.maxVisibleCharacters = pair.SrcText.maxVisibleCharacters;
                 if (pair.DstText.fontSize != pair.SrcText.fontSize) pair.DstText.fontSize = pair.SrcText.fontSize;
             }

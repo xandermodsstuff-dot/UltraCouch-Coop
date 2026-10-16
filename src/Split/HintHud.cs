@@ -101,6 +101,12 @@ namespace UltrakillSplitscreen
                 {
                     line.gameObject.SetActive(show);
                 }
+                // The level stats panel sits at the top left: the line moves right of it while it's open.
+                float left = SplitLevelStats.Shows(slot) ? 0.38f : 0f;
+                if (line.rectTransform.anchorMin.x != left)
+                {
+                    line.rectTransform.anchorMin = new Vector2(left, line.rectTransform.anchorMin.y);
+                }
                 if (show && line.text != text)
                 {
                     line.text = text;

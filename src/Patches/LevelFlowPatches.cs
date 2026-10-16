@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Reflection;
 using HarmonyLib;
 using UnityEngine;
@@ -470,6 +471,41 @@ namespace UltrakillSplitscreen
                 {
                     rig.MainCamera.clearFlags = flags;
                 }
+            }
+        }
+    }
+
+    /// <summary>
+    /// A platformer section (4-S) is played by player 1 alone, on the whole screen (its camera counts as a cutscene's);
+    /// player 2 sits it out. When player 1 is back in V1, player 2 joins them (<see cref="SplitRegroup.AfterPlatformer"/>).
+    /// </summary>
+    [HarmonyPatch]
+    internal static class PlatformerSectionPatch
+    {
+        private static IEnumerable<MethodBase> TargetMethods()
+        {
+            yield return AccessTools.Method(typeof(PlayerTracker), nameof(PlayerTracker.ChangeToFPS));
+            yield return AccessTools.Method(typeof(PlayerTracker), nameof(PlayerTracker.ChangeToPlatformer), new[] { typeof(bool) });
+        }
+
+        private static void Prefix(PlayerTracker __instance, out PlayerType __state)
+        {
+            __state = __instance.playerType;
+        }
+
+        private static void Postfix(PlayerTracker __instance, PlayerType __state)
+        {
+            if (!PlayerContext.Active || __instance != PlayerContext.InstanceFor(typeof(PlayerTracker), PlayerContext.P1) || __instance.playerType == __state)
+            {
+                return;
+            }
+            if (__instance.playerType == PlayerType.Platformer)
+            {
+                Plugin.Log.LogInfo("Platformer: player 1 plays the platformer part on the whole screen; player 2 sits it out");
+            }
+            else if (!SplitLevelEnd.Ended)
+            {
+                SplitRegroup.AfterPlatformer();
             }
         }
     }

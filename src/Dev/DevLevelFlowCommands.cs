@@ -219,6 +219,23 @@ namespace UltrakillSplitscreen
                 MonoSingleton<HudMessageReceiver>.Instance.SendHudMessage(string.Join(" ", args));
                 return "sent";
             });
+            DevBridge.Register("keymessage", args =>
+            {
+                // keymessage [Jump|Slide|Dodge|...]: a tutorial message naming a control ("PRESS ... TO JUMP"), sent as a
+                // level's message trigger sends it. mirror shows what each half says.
+                string name = args.Length > 0 ? args[0] : "Jump";
+                InputActionState state = (InputActionState)typeof(PlayerInput).GetField(name).GetValue(MonoSingleton<InputManager>.Instance.InputSource);
+                GameObject go = new GameObject("Splitscreen test key message");
+                go.SetActive(false);
+                HudMessage message = go.AddComponent<HudMessage>();
+                message.message = "PRESS <color=orange>";
+                message.message2 = "</color> TO " + name.ToUpperInvariant();
+                message.actionReference = UnityEngine.InputSystem.InputActionReference.Create(state.Action);
+                message.timed = true;
+                go.SetActive(true);
+                UnityEngine.Object.Destroy(go, 10f);
+                return "sent";
+            });
             DevBridge.Register("subtitle", args =>
             {
                 // subtitle <text>: a subtitle line, as a voice line shows one.

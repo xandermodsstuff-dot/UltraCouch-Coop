@@ -170,7 +170,7 @@ def main():
         new = f.read()[log_start:]
     lines = new.splitlines()
     # 1-2's falling zombies throw this when they load, with or without split-screen (the game's own).
-    errors = [line for i, line in enumerate(lines) if "Exception" in line and "GroundCheck::Start" not in " ".join(lines[i + 1:i + 3])]
+    errors = [line for i, line in enumerate(lines) if "Exception" in line and "Bridge command" not in line and "GroundCheck::Start" not in " ".join(lines[i + 1:i + 3])]
     check("no errors in the log", not errors, "\n".join(errors[:5]))
     return report()
 

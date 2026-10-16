@@ -86,6 +86,12 @@ namespace UltrakillSplitscreen
             SplitMenu.End();
             SplitZones.End();
             SplitRooms.End();
+            SplitAudio.End();
+            SplitFog.End();
+            SplitHudText.End();
+            SplitLevelStats.End();
+            SkyboxPlayer2CameraPatch.Drawn = 0;
+            ShopPointerPatch.End();
             SplitEnemies.End();
             SplitDamage.End();
             SplitHurtZones.End();
@@ -233,6 +239,14 @@ namespace UltrakillSplitscreen
             {
                 perPlayer[typeof(WeaponWheel)] = new MonoSingleton[] { p1.Wheel, p2.Wheel };
             }
+            // The power-up meter sits in each player's crosshair (their overlay), not in their V1: a power-up one player
+            // picks up (dual wield) fills their own meter.
+            PowerUpMeter meter1 = this.Overlay?.Roots[0].GetComponentInChildren<PowerUpMeter>(true);
+            PowerUpMeter meter2 = this.Overlay?.Roots[1].GetComponentInChildren<PowerUpMeter>(true);
+            if (meter1 != null && meter2 != null)
+            {
+                perPlayer[typeof(PowerUpMeter)] = new MonoSingleton[] { meter1, meter2 };
+            }
 
             ContextPatcher.PatchTypesUnder(p1Root, p2Root, holder);
             ContextPatcher.PatchTypes(perPlayer.Keys);
@@ -297,6 +311,9 @@ namespace UltrakillSplitscreen
             SplitTeleports.Begin();
             SplitLoadout.Begin();
             SplitLevelFlowStats.Reset();
+            // The level's Limbo or space sky came on before player 2's renderer existed: player 2's draws it too.
+            SkyboxBothRenderersPatch.AddExisting(p2.Renderer);
+            SplitFog.Begin(this);
             if (this.Overlay != null)
             {
                 try

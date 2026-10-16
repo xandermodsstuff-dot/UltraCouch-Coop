@@ -34,6 +34,32 @@ namespace UltrakillSplitscreen
             States.Clear();
         }
 
+        /// <summary>
+        /// The player using a terminal's screen (in its zone, looking at it, gun lowered), and which zone: player 1 if
+        /// they are, else player 2; -1 if nobody is.
+        /// </summary>
+        public static int TerminalUser(out ScreenZone used)
+        {
+            used = null;
+            int user = -1;
+            foreach (KeyValuePair<ScreenZone, PlayerState[]> pair in States)
+            {
+                if (pair.Key == null || !pair.Key.isActiveAndEnabled)
+                {
+                    continue;
+                }
+                for (int slot = 0; slot < pair.Value.Length; slot++)
+                {
+                    if (pair.Value[slot].InZone && pair.Value[slot].TouchMode && (user < 0 || slot < user))
+                    {
+                        user = slot;
+                        used = pair.Key;
+                    }
+                }
+            }
+            return user;
+        }
+
         /// <summary>Who's inside a zone, for the test bridge: one entry per player.</summary>
         public static bool[] Inside(ScreenZone zone)
         {
