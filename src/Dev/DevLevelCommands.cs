@@ -97,7 +97,7 @@ namespace UltrakillSplitscreen
             });
             DevBridge.Register("room", args =>
             {
-                // room <roomName>: whether a room (a door's room) is on.
+                // room <roomName>: whether a room (a door's room, or one an event trigger switches) is on.
                 GameObject room = FindRoom(string.Join(" ", args));
                 return new { room.activeSelf, bounds = SplitRooms.BoundsOf(room)?.ToString("F0") };
             });
@@ -172,12 +172,16 @@ namespace UltrakillSplitscreen
             return index < doors.Length ? doors[index] : throw new ArgumentException("no door " + path + (index > 0 ? " #" + index : ""));
         }
 
-        /// <summary>A room listed on any door, by name.</summary>
+        /// <summary>A room by name: one a door lists, else a level room an event trigger switches (not a checkpoint's saved copy).</summary>
         private static GameObject FindRoom(string name)
         {
             return UnityEngine.Object.FindObjectsOfType<Door>(true)
                 .SelectMany(d => (d.activatedRooms ?? new GameObject[0]).Concat(d.deactivatedRooms ?? new GameObject[0]))
-                .FirstOrDefault(r => r != null && r.name == name) ?? throw new ArgumentException("no room " + name);
+                .FirstOrDefault(r => r != null && r.name == name)
+                ?? Resources.FindObjectsOfTypeAll<Transform>()
+                    .Where(t => t.gameObject.scene.IsValid() && t.name == name && t.position.x < 5000f && SplitRooms.IsRoom(t.gameObject))
+                    .Select(t => t.gameObject).OrderBy(g => g.transform.parent != null).FirstOrDefault()
+                ?? throw new ArgumentException("no room " + name);
         }
     }
 }

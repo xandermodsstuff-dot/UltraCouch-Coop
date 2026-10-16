@@ -79,11 +79,14 @@ def main():
         check(f"{key} changes player 1's arm only", delta(c0, c1, "armChange")[0] >= 1 and delta(c0, c1, "armChange")[1] == 0, str(delta(c0, c1, "armChange")))
     else:
         print("skip: player 1 has no key bound to Change Fist")
-    c1 = counts()
-    ok("pad button DpadDown 100")
-    wait(0.8)
-    c2 = counts()
-    check("d-pad down changes player 2's arm only", delta(c1, c2, "armChange")[1] >= 1 and delta(c1, c2, "armChange")[0] == 0, str(delta(c1, c2, "armChange")))
+    if ok("loadout")[1]["arms"] > 1:
+        c1 = counts()
+        ok("pad button DpadDown 100")
+        wait(0.8)
+        c2 = counts()
+        check("d-pad down changes player 2's arm only", delta(c1, c2, "armChange")[1] >= 1 and delta(c1, c2, "armChange")[0] == 0, str(delta(c1, c2, "armChange")))
+    else:
+        print("skip: the save slot has only one arm (no Knuckleblaster yet), so there's nothing to change to")
 
     # Last used weapon: Q for player 1, d-pad up for player 2.
     ok("weapon 1 1")

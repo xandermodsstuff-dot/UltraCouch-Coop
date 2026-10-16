@@ -60,12 +60,16 @@ namespace UltrakillSplitscreen
         }
     }
 
-    /// <summary>A player walking into an event trigger: for combat rooms and for rooms its events turn off.</summary>
+    /// <summary>
+    /// A player walking into an event trigger: for combat rooms and for rooms its events turn off; and if it doesn't
+    /// fire for them (it already fired for their partner), they still get its rooms (<see cref="SplitRooms.AfterTouchedActivator"/>).
+    /// </summary>
     [HarmonyPatch(typeof(ObjectActivator), "OnTriggerEnter")]
     internal static class ActivatorTriggerPatch
     {
-        private static void Prefix(ObjectActivator __instance, Collider other)
+        private static void Prefix(ObjectActivator __instance, Collider other, out int __state)
         {
+            __state = Owners.None;
             if (!PlayerContext.Active || __instance.forEnemies || other == null || !other.CompareTag("Player"))
             {
                 return;
@@ -73,8 +77,17 @@ namespace UltrakillSplitscreen
             int slot = Owners.BodyOf(other);
             if (slot >= 0)
             {
+                __state = slot;
                 SplitRooms.TouchedActivator(__instance.gameObject, slot);
                 SplitArenas.Touched(__instance.gameObject, slot);
+            }
+        }
+
+        private static void Postfix(ObjectActivator __instance, int __state)
+        {
+            if (__state >= 0 && PlayerContext.Active)
+            {
+                SplitRooms.AfterTouchedActivator(__instance, __state);
             }
         }
     }
@@ -108,18 +121,21 @@ namespace UltrakillSplitscreen
         }
     }
 
-    /// <summary>A level event doesn't switch off the floor under a player who isn't at its trigger.</summary>
+    /// <summary>
+    /// A level event doesn't switch off a room another player can still see, or the floor under a player who isn't
+    /// at its trigger (<see cref="SplitRooms.FilterEventRooms"/>).
+    /// </summary>
     [HarmonyPatch(typeof(UltrakillEvent), nameof(UltrakillEvent.Invoke))]
     internal static class EventRoomsPatch
     {
         private static void Prefix(UltrakillEvent __instance, out GameObject[] __state)
         {
             __state = null;
-            if (!PlayerContext.Active || SplitRooms.RunningActivator == null)
+            if (!PlayerContext.Active)
             {
                 return;
             }
-            GameObject[] filtered = SplitRooms.FilterEventRooms(__instance.toDisActivateObjects, __instance.toActivateObjects);
+            GameObject[] filtered = SplitRooms.FilterEventRooms(__instance);
             if (filtered != null)
             {
                 __state = __instance.toDisActivateObjects;
@@ -134,6 +150,19 @@ namespace UltrakillSplitscreen
                 __instance.toDisActivateObjects = __state;
             }
             return __exception;
+        }
+    }
+
+    /// <summary>A level event undone (an event trigger's "turn back"): the rooms it turns back on are the game's again.</summary>
+    [HarmonyPatch(typeof(UltrakillEvent), nameof(UltrakillEvent.Revert))]
+    internal static class EventRevertPatch
+    {
+        private static void Prefix(UltrakillEvent __instance)
+        {
+            if (PlayerContext.Active)
+            {
+                SplitRooms.EventReverted(__instance);
+            }
         }
     }
 
