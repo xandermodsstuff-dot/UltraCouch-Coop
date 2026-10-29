@@ -52,7 +52,8 @@ def main():
     # Pause: either player, both frozen, owner-only close.
     state = pause_by(2)
     check("player 2's Start pauses both players", not state["p1Moving"] and not state["p2Moving"] and not state["p1Camera"] and not state["p2Camera"], str(state))
-    check("the menus say it's player 2's", "PLAYER 2" in (state["pauseTitle"] or "") and "PLAYER 2" in (state["optionsTitle"] or ""), f"{state['pauseTitle']} / {state['optionsTitle']}")
+    # The options menu's own title is gone when Plugin Configurator is installed (it rebuilds that menu).
+    check("the menus say it's player 2's", "PLAYER 2" in (state["pauseTitle"] or "") and (state["optionsTitle"] is None or "PLAYER 2" in state["optionsTitle"]), f"{state['pauseTitle']} / {state['optionsTitle']}")
     module = ok("uimodule")
     check("only player 2's controller moves through player 2's menu", "SplitscreenTestPad" in module["move"] and "Keyboard" not in module["move"], module["move"][:90])
     ok("key Escape 100")
@@ -162,6 +163,12 @@ def set_auto_aim(player, on):
 def auto_aim():
     """Bug 1: auto-aim on in one player's settings turned it on for both (the game keeps it in one static)."""
     before = ok("pref bool autoAim")
+    # At strength 0 the game never picks a target (the user's own player 1 setting is 0): 0.15 while testing.
+    strength = ok("pref float autoAimAmount")
+    for player in (1, 2):
+        pause_by(player)
+        ok("menuset float autoAimAmount 0.15")
+        unpause_by(player)
     ok("tp 1 0 0.5 253 0")
     ok("tp 2 1.5 0.5 253 0")
     for p1, p2 in ((False, True), (True, False)):
@@ -182,6 +189,10 @@ def auto_aim():
     ok("heal 2 200")
     set_auto_aim(1, before[0])
     set_auto_aim(2, before[1])
+    for player in (1, 2):
+        pause_by(player)
+        ok(f"menuset float autoAimAmount {strength[player - 1]}")
+        unpause_by(player)
 
 
 def arms():

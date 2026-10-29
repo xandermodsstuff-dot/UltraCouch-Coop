@@ -84,12 +84,20 @@ namespace UltrakillSplitscreen
             });
             DevBridge.Register("lookat", args =>
             {
-                // lookat <player> <path>: turns that player's view to look straight at an object (a terminal's button).
+                // lookat <player> <path> [u v]: turns that player's view to look straight at an object (a terminal's
+                // button): the middle of a UI element, or the point (u, v) across it (0..1 from its bottom left).
                 PlayerRig rig = SplitSession.Current?.Rigs[int.Parse(args[0]) - 1] ?? throw new InvalidOperationException("not split");
-                string path = string.Join(" ", args.Skip(1));
+                bool at = args.Length > 3 && float.TryParse(args[args.Length - 2], out float u) & float.TryParse(args[args.Length - 1], out float v);
+                string path = string.Join(" ", args.Skip(1).Take(args.Length - 1 - (at ? 2 : 0)));
                 Transform target = Resources.FindObjectsOfTypeAll<Transform>().Where(t => t.gameObject.scene.IsValid() && Dump.PathOf(t) == path)
                     .OrderByDescending(t => t.gameObject.activeInHierarchy).FirstOrDefault() ?? throw new ArgumentException("not found: " + path);
-                Vector3 look = (target.position - rig.MainCamera.transform.position).normalized;
+                Vector3 point = target.position;
+                if (target is RectTransform rect)
+                {
+                    Rect r = rect.rect;
+                    point = rect.TransformPoint(at ? new Vector2(r.xMin + r.width * float.Parse(args[args.Length - 2]), r.yMin + r.height * float.Parse(args[args.Length - 1])) : r.center);
+                }
+                Vector3 look = (point - rig.MainCamera.transform.position).normalized;
                 int previous = PlayerContext.Enter(rig.Slot);
                 try
                 {

@@ -82,6 +82,7 @@ namespace UltrakillSplitscreen
             SplitLevelFlowStats.Reset();
             SplitInput.End();
             BodyVisibility.End();
+            V1Colors.End();
             SplitShaderGlobals.End();
             SplitMenu.End();
             SplitZones.End();
@@ -299,6 +300,8 @@ namespace UltrakillSplitscreen
             SplitView.BeginFov(this);
             SplitInput.Begin(this);
             BodyVisibility.Begin(this);
+            V1Colors.Begin(this);
+            V1ColorTerminal.Begin();
             SplitShaderGlobals.Begin(this);
             ContextPatcher.WrapPhysicsCallbacks();
             SplitEnemies.Begin(this, remap);

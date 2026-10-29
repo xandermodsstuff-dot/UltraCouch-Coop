@@ -9,7 +9,8 @@ namespace UltrakillSplitscreen
     /// <summary>
     /// The "current player" switch (PLAN.md section 2). The game reaches the player through MonoSingleton&lt;T&gt;.Instance;
     /// while code runs on behalf of player 2, every per-player singleton points at player 2's object instead.
-    /// Switching writes the singletons' private static fields directly, so no game events fire.
+    /// Switching writes the singletons' private static fields directly, so no game events fire. It happens a few
+    /// hundred times a frame, so all the fields are written by one generated method per switch.
     /// </summary>
     internal static class PlayerContext
     {
@@ -73,9 +74,14 @@ namespace UltrakillSplitscreen
             {
                 Apply(Baseline);
             }
+            SyncTable(Baseline);
         }
 
         private static readonly List<Binding> Bindings = new List<Binding>();
+
+        // Each player's instances in binding order, and the generated method that makes one set current.
+        private static readonly MonoSingleton[][] SlotInstances = new MonoSingleton[2][];
+        private static Action<MonoSingleton[]> setAll;
         private static readonly Dictionary<Type, MonoSingleton> SingletonTable =
             Traverse.Create(typeof(MonoSingleton)).Field("s_Instances").GetValue<Dictionary<Type, MonoSingleton>>();
 
@@ -83,7 +89,6 @@ namespace UltrakillSplitscreen
         private sealed class Binding
         {
             public Type Type;
-            public Action<object> Set;
             public readonly MonoSingleton[] PerSlot = new MonoSingleton[2];
         }
 
@@ -164,10 +169,19 @@ namespace UltrakillSplitscreen
             Bindings.Clear();
             foreach (KeyValuePair<Type, MonoSingleton[]> pair in perPlayer)
             {
-                Binding binding = new Binding { Type = pair.Key, Set = MakeSetter(pair.Key) };
+                Binding binding = new Binding { Type = pair.Key };
                 binding.PerSlot[P1] = pair.Value[P1];
                 binding.PerSlot[P2] = pair.Value[P2];
                 Bindings.Add(binding);
+            }
+            setAll = MakeSetter(Bindings);
+            for (int slot = P1; slot <= P2; slot++)
+            {
+                SlotInstances[slot] = new MonoSingleton[Bindings.Count];
+                for (int i = 0; i < Bindings.Count; i++)
+                {
+                    SlotInstances[slot][i] = Bindings[i].PerSlot[slot];
+                }
             }
             statics = statics ?? CreateStatics();
             foreach (PerPlayerStatic field in statics)
@@ -179,6 +193,7 @@ namespace UltrakillSplitscreen
             SwitchCount = 0;
             Active = true;
             Apply(P1);
+            SyncTable(P1);
         }
 
         /// <summary>Ends two-player mode (level unloading). Leaves the singletons on player 1.</summary>
@@ -187,6 +202,7 @@ namespace UltrakillSplitscreen
             if (Active)
             {
                 Apply(P1);
+                SyncTable(P1);
             }
             Active = false;
             Baseline = P1;
@@ -194,6 +210,8 @@ namespace UltrakillSplitscreen
             Actor = ActorKind.None;
             Depth = 0;
             Bindings.Clear();
+            setAll = null;
+            SlotInstances[P1] = SlotInstances[P2] = null;
         }
 
         /// <summary>Makes <paramref name="slot"/> current and returns who was current before.</summary>
@@ -253,36 +271,48 @@ namespace UltrakillSplitscreen
                     statics[i].Swap(Current, slot);
                 }
             }
-            for (int i = 0; i < Bindings.Count; i++)
+            setAll?.Invoke(SlotInstances[slot]);
+            Current = slot;
+            SwitchCount++;
+        }
+
+        /// <summary>
+        /// The game's by-type singleton table (MonoSingleton.GetInstance) follows the baseline player only: the game
+        /// itself never reads it, and keeping it in step with every switch cost more than the switch.
+        /// </summary>
+        private static void SyncTable(int slot)
+        {
+            foreach (Binding binding in Bindings)
             {
-                Binding binding = Bindings[i];
                 MonoSingleton instance = binding.PerSlot[slot];
-                binding.Set(instance);
                 if (instance != null)
                 {
                     SingletonTable[binding.Type] = instance;
                 }
             }
-            Current = slot;
-            SwitchCount++;
         }
 
-        /// <summary>Builds a fast setter for MonoSingleton&lt;T&gt;'s private static "instance" field.</summary>
-        private static Action<object> MakeSetter(Type type)
+        /// <summary>
+        /// Builds one method that writes every bound MonoSingleton&lt;T&gt;'s private static "instance" field from an
+        /// array of instances (in binding order).
+        /// </summary>
+        private static Action<MonoSingleton[]> MakeSetter(List<Binding> bindings)
         {
-            Type generic = typeof(MonoSingleton<>).MakeGenericType(type);
-            FieldInfo field = generic.GetField("instance", BindingFlags.NonPublic | BindingFlags.Static);
-            if (field == null)
-            {
-                throw new MissingFieldException(generic.FullName, "instance");
-            }
-            DynamicMethod method = new DynamicMethod("SetInstance_" + type.Name, typeof(void), new[] { typeof(object) }, typeof(PlayerContext).Module, true);
+            DynamicMethod method = new DynamicMethod("SetInstances", typeof(void), new[] { typeof(MonoSingleton[]) }, typeof(PlayerContext).Module, true);
             ILGenerator il = method.GetILGenerator();
-            il.Emit(OpCodes.Ldarg_0);
-            il.Emit(OpCodes.Castclass, type);
-            il.Emit(OpCodes.Stsfld, field);
+            for (int i = 0; i < bindings.Count; i++)
+            {
+                Type generic = typeof(MonoSingleton<>).MakeGenericType(bindings[i].Type);
+                FieldInfo field = generic.GetField("instance", BindingFlags.NonPublic | BindingFlags.Static)
+                    ?? throw new MissingFieldException(generic.FullName, "instance");
+                il.Emit(OpCodes.Ldarg_0);
+                il.Emit(OpCodes.Ldc_I4, i);
+                il.Emit(OpCodes.Ldelem_Ref);
+                il.Emit(OpCodes.Castclass, bindings[i].Type);
+                il.Emit(OpCodes.Stsfld, field);
+            }
             il.Emit(OpCodes.Ret);
-            return (Action<object>)method.CreateDelegate(typeof(Action<object>));
+            return (Action<MonoSingleton[]>)method.CreateDelegate(typeof(Action<MonoSingleton[]>));
         }
     }
 }

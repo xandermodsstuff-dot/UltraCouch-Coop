@@ -25,6 +25,8 @@ namespace UltrakillSplitscreen
         private static FullScreenReason fullScreenReasons;
         private static int appliedFullScreen = -1;
         private static readonly bool[] HiddenVirtualCamera = new bool[2];
+        private static readonly bool[] PausedCameras = new bool[2];
+        private static string player2CameraTag;
         private static readonly System.Reflection.MethodInfo SetupRTs = HarmonyLib.AccessTools.Method(typeof(PostProcessV2_Handler), "SetupRTs");
 
         /// <summary>The player whose view fills the screen (level end, cutscenes), or -1 while the screen is split.</summary>
@@ -111,9 +113,15 @@ namespace UltrakillSplitscreen
                 bool hidden = full >= 0 && rig.Slot != full;
                 if (hidden != HiddenVirtualCamera[rig.Slot] && rig.VirtualCamera != null)
                 {
-                    // Only the presenting camera stops: the hidden player's world and HUD keep running as they were.
                     rig.VirtualCamera.enabled = !hidden;
                     HiddenVirtualCamera[rig.Slot] = hidden;
+                }
+                // A picture nobody sees isn't drawn: the hidden player's, and a downed player's (their half shows
+                // their partner's picture). That's a whole world and HUD render saved each frame.
+                bool paused = hidden || (SplitDeath.DownSlot == rig.Slot && !SplitDeath.BothDown);
+                if (paused != PausedCameras[rig.Slot])
+                {
+                    PauseCameras(session, rig, paused);
                 }
                 Rect rect = hidden ? SplitRect(rig.Slot) : RectFor(rig.Slot);
                 float aspect = (Screen.width * rect.width) / Mathf.Max(1f, Screen.height * rect.height);
@@ -125,6 +133,32 @@ namespace UltrakillSplitscreen
                 rig.HudCamera.aspect = aspect;
                 PlaceOnOverlay(rig.Wheel, RectFor(rig.Slot));
             }
+        }
+
+        /// <summary>
+        /// Stops or restarts a player's world and HUD cameras. While player 1's are stopped, player 2's world camera
+        /// carries the "MainCamera" tag, so Unity's "the main camera" still finds a camera that's drawing.
+        /// </summary>
+        private static void PauseCameras(SplitSession session, PlayerRig rig, bool paused)
+        {
+            PausedCameras[rig.Slot] = paused;
+            rig.MainCamera.enabled = !paused;
+            rig.HudCamera.enabled = !paused;
+            Camera other = session.P2.MainCamera;
+            if (rig.Slot == PlayerContext.P1 && other != null)
+            {
+                if (paused)
+                {
+                    player2CameraTag = other.tag;
+                    other.tag = "MainCamera";
+                }
+                else if (player2CameraTag != null)
+                {
+                    other.tag = player2CameraTag;
+                    player2CameraTag = null;
+                }
+            }
+            Plugin.Log.LogInfo($"View: player {rig.Slot + 1}'s cameras {(paused ? "paused (nobody sees their picture)" : "drawing again")}");
         }
 
         /// <summary>Remakes a player's render textures at the size of the view they have now.</summary>
@@ -272,8 +306,16 @@ namespace UltrakillSplitscreen
             HiddenVirtualCamera[0] = HiddenVirtualCamera[1] = false;
             if (rig == null || rig.MainCamera == null)
             {
+                PausedCameras[0] = PausedCameras[1] = false;
                 return;
             }
+            if (PausedCameras[rig.Slot])
+            {
+                rig.MainCamera.enabled = true;
+                rig.HudCamera.enabled = true;
+            }
+            PausedCameras[0] = PausedCameras[1] = false;
+            player2CameraTag = null;
             if (rig.VirtualCamera != null)
             {
                 rig.VirtualCamera.enabled = true;

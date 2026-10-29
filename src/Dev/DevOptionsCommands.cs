@@ -27,6 +27,18 @@ namespace UltrakillSplitscreen
                 rects = new[] { SplitView.SplitRect(0).ToString("F2"), SplitView.SplitRect(1).ToString("F2") },
             });
             DevBridge.Register("optionstab", args => Menus().Select(Describe).ToArray());
+            DevBridge.Register("texts", args =>
+            {
+                // texts <depth> <path>: the texts under an object (switched-off ones too), down to that depth.
+                int depth = int.Parse(args[0]);
+                string path = string.Join(" ", args.Skip(1));
+                Transform root = Resources.FindObjectsOfTypeAll<Transform>().FirstOrDefault(t => t.gameObject.scene.IsValid() && Dump.PathOf(t) == path)
+                    ?? throw new ArgumentException("not found: " + path);
+                int baseDepth = Dump.PathOf(root).Count(c => c == '/');
+                return root.GetComponentsInChildren<TMPro.TMP_Text>(true)
+                    .Where(t => Dump.PathOf(t.transform).Count(c => c == '/') - baseDepth <= depth)
+                    .Select(t => Dump.PathOf(t.transform).Substring(path.Length) + ": " + t.text).ToArray();
+            });
             DevBridge.Register("optionsopen", args =>
             {
                 // optionsopen: opens the settings menu and clicks the SPLITSCREEN tab, as a player would: in a level

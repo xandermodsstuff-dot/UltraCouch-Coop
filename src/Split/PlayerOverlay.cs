@@ -36,6 +36,7 @@ namespace UltrakillSplitscreen
         private readonly List<int> movedSiblingIndexes = new List<int>();
         private CanvasGroup sharedGroup;
         private CanvasGroup[] groups = new CanvasGroup[2];
+        private readonly Canvas[] canvases = new Canvas[2];
 
         /// <summary>
         /// Builds both players' overlays. Player 2's is left under <paramref name="holder"/> (asleep) for the session
@@ -121,11 +122,18 @@ namespace UltrakillSplitscreen
                 {
                     continue;
                 }
+                // Only real changes are written: each write makes the canvas lay itself out and rebuild again.
                 Rect rect = SplitView.RectFor(slot);
-                this.halves[slot].anchorMin = rect.min;
-                this.halves[slot].anchorMax = rect.max;
-                this.groups[slot].alpha = alpha;
-                Canvas canvas = this.Roots[slot].GetComponent<Canvas>();
+                if (this.halves[slot].anchorMin != rect.min || this.halves[slot].anchorMax != rect.max)
+                {
+                    this.halves[slot].anchorMin = rect.min;
+                    this.halves[slot].anchorMax = rect.max;
+                }
+                if (this.groups[slot].alpha != alpha)
+                {
+                    this.groups[slot].alpha = alpha;
+                }
+                Canvas canvas = this.canvases[slot] != null ? this.canvases[slot] : (this.canvases[slot] = this.Roots[slot].GetComponent<Canvas>());
                 // A player whose view is hidden behind the other's full-screen view shows none of their overlay.
                 bool show = visible && rect.width > 0f;
                 if (canvas.enabled != show)

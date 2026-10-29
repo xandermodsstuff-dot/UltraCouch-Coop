@@ -82,8 +82,10 @@ namespace UltrakillSplitscreen
 
         private void Update()
         {
+            long lap = DevPerf.On ? DevPerf.Now : 0;
             // A death or revive since the last frame may change who shared code acts for.
             SplitDeath.Tick();
+            if (DevPerf.On) DevPerf.Lap(ref lap, "SplitDeath.Tick");
             // Every wrapped method switches back when it ends, so between frames the baseline player must be current.
             if (PlayerContext.Active && PlayerContext.Current != PlayerContext.Baseline)
             {
@@ -104,6 +106,7 @@ namespace UltrakillSplitscreen
             }
             // Enemies pick their targets before their own frame runs.
             SplitEnemies.Tick();
+            if (DevPerf.On) DevPerf.Lap(ref lap, "SplitEnemies.Tick");
         }
 
         private void LateUpdate()
@@ -118,20 +121,36 @@ namespace UltrakillSplitscreen
                 SplitSession.End();
                 return;
             }
+            // Test bridge timing (DevPerf): each step's share of the frame.
+            long lap = DevPerf.On ? DevPerf.Now : 0;
             SplitView.Apply(session);
+            if (DevPerf.On) DevPerf.Lap(ref lap, "SplitView.Apply");
             session.Overlay?.Update();
+            if (DevPerf.On) DevPerf.Lap(ref lap, "Overlay.Update");
             ViewIsolation.Tick(session);
+            if (DevPerf.On) DevPerf.Lap(ref lap, "ViewIsolation.Tick");
             session.CatchUpActivation();
+            if (DevPerf.On) DevPerf.Lap(ref lap, "CatchUpActivation");
             session.SyncSharedAssists();
+            if (DevPerf.On) DevPerf.Lap(ref lap, "SyncSharedAssists");
             SplitRooms.Tick();
+            if (DevPerf.On) DevPerf.Lap(ref lap, "SplitRooms.Tick");
             SplitEnemies.RepointWoken();
+            if (DevPerf.On) DevPerf.Lap(ref lap, "SplitEnemies.RepointWoken");
             SplitCutscenes.Tick();
+            if (DevPerf.On) DevPerf.Lap(ref lap, "SplitCutscenes.Tick");
             SplitArenas.Tick();
+            if (DevPerf.On) DevPerf.Lap(ref lap, "SplitArenas.Tick");
             SplitRegroup.Tick();
+            if (DevPerf.On) DevPerf.Lap(ref lap, "SplitRegroup.Tick");
             SplitLevelEnd.Tick();
+            if (DevPerf.On) DevPerf.Lap(ref lap, "SplitLevelEnd.Tick");
             SplitLoadout.Tick();
+            if (DevPerf.On) DevPerf.Lap(ref lap, "SplitLoadout.Tick");
             session.HudMirror?.Update();
+            if (DevPerf.On) DevPerf.Lap(ref lap, "HudMirror.Update");
             HintHud.Apply();
+            if (DevPerf.On) DevPerf.Lap(ref lap, "HintHud.Apply");
             if (Time.frameCount % 120 == 0)
             {
                 ContextPatcher.SweepLateTypes(session.P2.Root);

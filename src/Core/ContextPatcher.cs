@@ -218,8 +218,12 @@ namespace UltrakillSplitscreen
             }
         }
 
-        private static void Prefix(Component __instance, out int __state)
+        /// <summary>Wrapped calls so far (the test bridge's frame timing reads it).</summary>
+        public static int Calls;
+
+        internal static void Prefix(Component __instance, out int __state)
         {
+            Calls++;
             __state = PlayerContext.Save();
             if (PlayerContext.Active)
             {
@@ -268,6 +272,7 @@ namespace UltrakillSplitscreen
         /// </summary>
         private static void PhysicsPrefix(Component __instance, object __0, out int __state)
         {
+            Calls++;
             __state = PlayerContext.Save();
             bool fromEngine = PlayerContext.Depth == 0;
             PlayerContext.Depth++;
@@ -321,6 +326,7 @@ namespace UltrakillSplitscreen
 
         private static void IteratorPrefix(object __instance, out int __state)
         {
+            Calls++;
             __state = PlayerContext.Save();
             if (PlayerContext.Active && IteratorThis.TryGetValue(__instance.GetType(), out FieldInfo self))
             {
@@ -329,7 +335,7 @@ namespace UltrakillSplitscreen
             PlayerContext.Depth++;
         }
 
-        private static Exception Finalizer(Exception __exception, int __state)
+        internal static Exception Finalizer(Exception __exception, int __state)
         {
             PlayerContext.Depth--;
             PlayerContext.Restore(__state);

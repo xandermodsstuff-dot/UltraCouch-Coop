@@ -482,6 +482,19 @@ namespace UltrakillSplitscreen
         }
     }
 
+    /// <summary>A terminal turning on gets the V1 colour page if it hasn't got it yet (<see cref="V1ColorTerminal"/>).</summary>
+    [HarmonyPatch(typeof(ShopZone), nameof(ShopZone.TurnOn))]
+    internal static class ShopV1ColorPagePatch
+    {
+        private static void Prefix(ShopZone __instance)
+        {
+            if (PlayerContext.Active)
+            {
+                V1ColorTerminal.AddTo(__instance);
+            }
+        }
+    }
+
     /// <summary>A player walking into a fog area: it's their fog (<see cref="SplitFog"/>).</summary>
     [HarmonyPatch(typeof(FogEnabler), "OnTriggerEnter")]
     internal static class FogAreaTouchPatch

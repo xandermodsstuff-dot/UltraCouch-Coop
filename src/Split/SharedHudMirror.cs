@@ -47,6 +47,13 @@ namespace UltrakillSplitscreen
             public TMP_Text DstText;
             public CanvasGroup SrcGroup;
             public CanvasGroup DstGroup;
+
+            /// <summary>The index just past this part's own parts in its list (they follow it in order).</summary>
+            public int End;
+
+            /// <summary>Child counts when the parts last matched, so unchanged parts aren't counted again.</summary>
+            public int SrcChildren = -1;
+            public int DstChildren = -1;
         }
 
         /// <summary>A group of pieces that share a virtual screen on each half.</summary>
@@ -128,7 +135,10 @@ namespace UltrakillSplitscreen
             return mirror;
         }
 
-        /// <summary>Every frame: fit each half's virtual screens, then copy what the originals show.</summary>
+        /// <summary>
+        /// Every frame: fit each half's virtual screens, then copy what the originals show. Parts under a hidden
+        /// part are skipped (most of it is hidden most of the time: the level stats, old subtitle lines).
+        /// </summary>
         public void Update()
         {
             this.Fit();
@@ -138,16 +148,17 @@ namespace UltrakillSplitscreen
                 {
                     continue;
                 }
-                if (this.Changed(piece))
+                if (Changed(piece))
                 {
                     this.Build(piece);
                     this.Rebuilds++;
                 }
                 for (int slot = 0; slot < 2; slot++)
                 {
-                    foreach (Pair pair in piece.Pairs[slot])
+                    List<Pair> pairs = piece.Pairs[slot];
+                    for (int i = 0; i < pairs.Count;)
                     {
-                        Sync(pair, slot);
+                        i = Sync(pairs[i], slot) ? i + 1 : pairs[i].End;
                     }
                 }
             }
@@ -391,7 +402,7 @@ namespace UltrakillSplitscreen
 
         private static void Pairs(Transform src, Transform dst, List<Pair> into)
         {
-            into.Add(new Pair
+            Pair pair = new Pair
             {
                 Src = src,
                 Dst = dst,
@@ -407,7 +418,8 @@ namespace UltrakillSplitscreen
                 DstText = dst.GetComponent<TMP_Text>(),
                 SrcGroup = src.GetComponent<CanvasGroup>(),
                 DstGroup = dst.GetComponent<CanvasGroup>(),
-            });
+            };
+            into.Add(pair);
             int j = 0;
             for (int i = 0; i < src.childCount; i++)
             {
@@ -422,23 +434,44 @@ namespace UltrakillSplitscreen
                 }
                 if (j >= dst.childCount)
                 {
-                    return;
+                    break;
                 }
                 Pairs(child, dst.GetChild(j), into);
                 j++;
             }
+            pair.End = into.Count;
         }
 
         /// <summary>True when a piece gained or lost parts since its copies were made (a new subtitle line, boss bar).</summary>
-        private bool Changed(Piece piece)
+        private static bool Changed(Piece piece)
         {
             List<Pair> pairs = piece.Pairs[0].Count > 0 ? piece.Pairs[0] : piece.Pairs[1];
-            foreach (Pair pair in pairs)
+            for (int i = 0; i < pairs.Count;)
             {
-                if (pair.Src == null || pair.Dst == null || Children(pair.Src) != Children(pair.Dst))
+                Pair pair = pairs[i];
+                if (pair.Src == null || pair.Dst == null)
                 {
                     return true;
                 }
+                // A hidden part is checked when it shows again (the level stats panel shows while the original is off).
+                if (!pair.Src.gameObject.activeSelf && !SplitLevelStats.IsPanel(pair.Src))
+                {
+                    i = pair.End;
+                    continue;
+                }
+                int src = pair.Src.childCount;
+                int dst = pair.Dst.childCount;
+                if (src != pair.SrcChildren || dst != pair.DstChildren)
+                {
+                    // Text adds its own extra mesh children on either side; only real parts count.
+                    if (Children(pair.Src) != Children(pair.Dst))
+                    {
+                        return true;
+                    }
+                    pair.SrcChildren = src;
+                    pair.DstChildren = dst;
+                }
+                i++;
             }
             return false;
         }
@@ -461,11 +494,12 @@ namespace UltrakillSplitscreen
             return t.GetComponent<TMP_SubMeshUI>() != null;
         }
 
-        private static void Sync(Pair pair, int slot)
+        /// <summary>Copies one part's state to its copy; false when it's hidden (or gone), so its own parts can be skipped.</summary>
+        private static bool Sync(Pair pair, int slot)
         {
             if (pair.Src == null || pair.Dst == null)
             {
-                return;
+                return false;
             }
             // The level stats panel: each half's copy is open while its own player has theirs open.
             bool active = SplitLevelStats.IsPanel(pair.Src) ? SplitLevelStats.Shows(slot) : pair.Src.gameObject.activeSelf;
@@ -475,7 +509,7 @@ namespace UltrakillSplitscreen
             }
             if (!active)
             {
-                return;
+                return false;
             }
             RectTransform s = pair.SrcRect;
             RectTransform d = pair.DstRect;
@@ -520,6 +554,7 @@ namespace UltrakillSplitscreen
             {
                 pair.DstGroup.alpha = pair.SrcGroup.alpha;
             }
+            return true;
         }
     }
 }

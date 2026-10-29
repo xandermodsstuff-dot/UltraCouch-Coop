@@ -7,8 +7,9 @@ namespace UltrakillSplitscreen
     /// Each player's HUD camera draws the "AlwaysOnTop" layer: their gun, arms and 3D HUD, floating in front of
     /// their face. Without this, each HUD camera would also draw the other player's floating gun and HUD whenever
     /// they're in view. Player 2's AlwaysOnTop objects move to the one unused layer (3), and player 2's HUD camera
-    /// draws only that layer, while player 1's keeps drawing AlwaysOnTop as usual. New objects (weapons are spawned
-    /// at runtime) are picked up by a regular sweep.
+    /// draws only that layer, while player 1's keeps drawing AlwaysOnTop as usual. Objects spawned into player 2's
+    /// tree (weapons are spawned at runtime) move as they spawn; a regular sweep of what's switched on catches the
+    /// game moving things back to AlwaysOnTop (a held object, the whiplash's hook).
     /// Every light that lights AlwaysOnTop must light layer 3 too, or player 2's gun goes dark: the level's lights
     /// at the start, lights spawned later, and lights the game re-masks while playing (the sun outdoors).
     /// </summary>
@@ -22,6 +23,10 @@ namespace UltrakillSplitscreen
         // Spawned prefab -> whether it has gun-lighting lights, so most spawns cost one lookup.
         private static readonly Dictionary<int, bool> SpawnedLights = new Dictionary<int, bool>();
 
+        // Reused by every sweep, so sweeping makes no garbage.
+        private static readonly List<Transform> SweepTransforms = new List<Transform>();
+        private static readonly List<Light> SweepLights = new List<Light>();
+
         public static void Begin(SplitSession session)
         {
             alwaysOnTop = LayerMask.NameToLayer("AlwaysOnTop");
@@ -32,20 +37,26 @@ namespace UltrakillSplitscreen
             }
             session.P2.HudCamera.cullingMask = 1 << Player2Layer;
             ready = true;
+            player2Root = session.P2.Root;
 
             // Lights that light the gun and arms must light player 2's copies too.
             foreach (Light light in Object.FindObjectsOfType<Light>(true))
             {
                 light.cullingMask = WithPlayer2(light.cullingMask);
             }
-            Sweep(session.P2.Root);
+            Sweep(session.P2.Root, true);
         }
 
         public static void End()
         {
             ready = false;
+            player2Root = null;
             SpawnedLights.Clear();
+            SweepTransforms.Clear();
+            SweepLights.Clear();
         }
+
+        private static GameObject player2Root;
 
         /// <summary>A light mask that lights the gun layer also lights player 2's gun layer.</summary>
         public static int WithPlayer2(int mask)
@@ -66,13 +77,18 @@ namespace UltrakillSplitscreen
             {
                 return;
             }
-            int id = original != null ? original.GetInstanceID() : 0;
-            if (id != 0 && SpawnedLights.TryGetValue(id, out bool hasLights) && !hasLights)
+            // Weapons spawned inside a player's own tree: player 2's go to layer 3 before they first draw.
+            int body = Owners.BodyOf(spawned.transform);
+            if (body >= 0)
             {
+                if (body == PlayerContext.P2 && player2Root != null)
+                {
+                    Sweep(spawned, true);
+                }
                 return;
             }
-            // Weapons spawned inside a player's own tree are left to Sweep (player 2's light only layer 3).
-            if (Owners.BodyOf(spawned.transform) >= 0)
+            int id = original != null ? original.GetInstanceID() : 0;
+            if (id != 0 && SpawnedLights.TryGetValue(id, out bool hasLights) && !hasLights)
             {
                 return;
             }
@@ -96,17 +112,19 @@ namespace UltrakillSplitscreen
         {
             if (++frame % 10 == 0 && session.P2.Root != null)
             {
-                Sweep(session.P2.Root);
+                Sweep(session.P2.Root, false);
             }
         }
 
-        private static void Sweep(GameObject root)
+        /// <summary>Moves player 2's AlwaysOnTop objects under <paramref name="root"/> to layer 3 (switched-off ones too, if asked).</summary>
+        private static void Sweep(GameObject root, bool includeInactive)
         {
             if (alwaysOnTop < 0)
             {
                 return;
             }
-            foreach (Transform t in root.GetComponentsInChildren<Transform>(true))
+            root.GetComponentsInChildren(includeInactive, SweepTransforms);
+            foreach (Transform t in SweepTransforms)
             {
                 GameObject go = t.gameObject;
                 if (go.layer == alwaysOnTop && go.GetComponent<Collider>() == null)
@@ -114,8 +132,10 @@ namespace UltrakillSplitscreen
                     go.layer = Player2Layer;
                 }
             }
+            SweepTransforms.Clear();
             // Weapon lights that light only the gun layer (the railcannon's charge glow) must light player 2's gun.
-            foreach (Light light in root.GetComponentsInChildren<Light>(true))
+            root.GetComponentsInChildren(includeInactive, SweepLights);
+            foreach (Light light in SweepLights)
             {
                 if (light.cullingMask == 1 << alwaysOnTop)
                 {
@@ -126,6 +146,7 @@ namespace UltrakillSplitscreen
                     light.cullingMask |= 1 << Player2Layer;
                 }
             }
+            SweepLights.Clear();
         }
     }
 }
