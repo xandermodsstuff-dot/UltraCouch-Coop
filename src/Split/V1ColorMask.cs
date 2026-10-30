@@ -4,11 +4,13 @@ using UnityEngine;
 namespace UltrakillSplitscreen
 {
     /// <summary>
-    /// Works out a colour mask for one of V1's textures, like the ones the game's weapons have drawn by hand. The
-    /// shader's custom-colour feature draws a masked texel as its chosen colour times the mask's alpha (the base
-    /// texture isn't used there), so: red marks the paint (colour 1), green the dark metal parts (colour 2), blue the
-    /// lights (colour 3), and alpha carries V1's own shading of that part, scaled so its bright end is 1. Made from
-    /// the game's own texture each run; nothing of the game's is stored.
+    /// Works out a colour mask for one of V1's textures (its body, wings and arms), like the ones the game's weapons
+    /// have drawn by hand. The shader's custom-colour feature draws a masked texel as its chosen colour times the
+    /// mask's alpha (the base texture isn't used there), so: red marks the paint (colour 1), green the dark metal parts
+    /// (colour 2), blue the lights (colour 3), and alpha carries the texture's own shading of that part, scaled so its
+    /// bright end is 1. The paint is whatever colour most of the texture's coloured texels have: blue on V1 and the
+    /// Feedbacker, red on the Knuckleblaster, green on the whiplash. Made from the game's own texture each run;
+    /// nothing of the game's is stored.
     /// </summary>
     internal static class V1ColorMask
     {
@@ -35,16 +37,21 @@ namespace UltrakillSplitscreen
             return result.Mask;
         }
 
-        /// <summary>Which colour a texel takes: 0 paint, 1 metal, 2 lights, -1 none (it keeps the texture's colour).</summary>
-        private static int Classify(Color c, out float value)
+        /// <summary>How far the paint's hue may wander (degrees) and still count as paint.</summary>
+        private const float PaintHueRange = 40f;
+
+        /// <summary>
+        /// Which colour a texel takes: 0 paint (near the texture's paint hue), 1 metal, 2 lights (bright yellow that
+        /// isn't the paint), -1 none (it keeps the texture's colour).
+        /// </summary>
+        private static int Classify(float hue, float s, float value, float paintHue)
         {
-            Color.RGBToHSV(c, out float h, out float s, out value);
-            float hue = h * 360f;
-            if (hue >= 20f && hue <= 70f && s > 0.45f && value > 0.45f)
+            bool paintHued = HueDistance(hue, paintHue) <= PaintHueRange;
+            if (!paintHued && hue >= 20f && hue <= 70f && s > 0.45f && value > 0.45f)
             {
                 return 2;
             }
-            if (hue >= 200f && hue <= 280f && s > 0.3f && value > 0.12f)
+            if (paintHued && s > 0.3f && value > 0.12f)
             {
                 return 0;
             }
@@ -55,17 +62,56 @@ namespace UltrakillSplitscreen
             return -1;
         }
 
+        private static float HueDistance(float a, float b)
+        {
+            float d = Mathf.Abs(a - b) % 360f;
+            return d > 180f ? 360f - d : d;
+        }
+
+        /// <summary>The hue most of the coloured texels have (the paint), from a histogram in 10 degree steps.</summary>
+        private static float PaintHue(float[] hues, float[] sats, float[] values)
+        {
+            float[] bins = new float[36];
+            for (int i = 0; i < hues.Length; i++)
+            {
+                if (sats[i] > 0.3f && values[i] > 0.15f)
+                {
+                    bins[(int)(hues[i] / 10f) % 36] += sats[i];
+                }
+            }
+            int best = 0;
+            float bestWeight = -1f;
+            for (int b = 0; b < 36; b++)
+            {
+                float weight = bins[(b + 35) % 36] + bins[b] + bins[(b + 1) % 36];
+                if (weight > bestWeight)
+                {
+                    bestWeight = weight;
+                    best = b;
+                }
+            }
+            return best * 10f + 5f;
+        }
+
         private static Result Build(Texture source)
         {
             Texture2D readable = TextureReadback.Readable(source);
             Color[] pixels = readable.GetPixels();
             Object.Destroy(readable);
             int[] kind = new int[pixels.Length];
+            float[] hue = new float[pixels.Length];
+            float[] sat = new float[pixels.Length];
             float[] value = new float[pixels.Length];
+            for (int i = 0; i < pixels.Length; i++)
+            {
+                Color.RGBToHSV(pixels[i], out float h, out sat[i], out value[i]);
+                hue[i] = h * 360f;
+            }
+            float paintHue = PaintHue(hue, sat, value);
             List<float>[] values = { new List<float>(), new List<float>(), new List<float>() };
             for (int i = 0; i < pixels.Length; i++)
             {
-                kind[i] = Classify(pixels[i], out value[i]);
+                kind[i] = Classify(hue[i], sat[i], value[i], paintHue);
                 if (kind[i] >= 0)
                 {
                     values[kind[i]].Add(value[i]);
@@ -115,7 +161,7 @@ namespace UltrakillSplitscreen
             };
             mask.SetPixels32(maskPixels);
             mask.Apply(mips, true);
-            Plugin.Log.LogInfo($"V1 colours: mask for {source.name} ({source.width}x{source.height}): paint {values[0].Count}, metal {values[1].Count}, lights {values[2].Count} texels; own colours {native[0]:F2}, {native[1]:F2}, {native[2]:F2}");
+            Plugin.Log.LogInfo($"V1 colours: mask for {source.name} ({source.width}x{source.height}): paint (hue {paintHue:F0}) {values[0].Count}, metal {values[1].Count}, lights {values[2].Count} texels; own colours {native[0]:F2}, {native[1]:F2}, {native[2]:F2}");
             return new Result { Mask = mask, Native = native };
         }
     }

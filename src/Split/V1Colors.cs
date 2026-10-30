@@ -5,9 +5,10 @@ using UnityEngine;
 namespace UltrakillSplitscreen
 {
     /// <summary>
-    /// Each player's own V1 colours (the body and gun arm the other player sees, and the terminal's preview), chosen
-    /// like weapon colours: a preset, or three custom colours (paint, metal parts, lights), each with a "metal" amount.
-    /// They're kept in the player's own file (player1.json / player2.json), never the game's prefs.
+    /// Each player's own V1 colours, chosen like weapon colours: a preset, or three custom colours (paint, metal parts,
+    /// lights), each with a "metal" amount. They paint the body and gun arm the other player sees, the player's own
+    /// first-person hands (the gun hand and every arm: Feedbacker, Knuckleblaster, whiplash), and the terminal's
+    /// preview. They're kept in the player's own file (player1.json / player2.json), never the game's prefs.
     /// <para>V1's texture has no colour mask like the weapons' (the shader's CUSTOM_COLORS feature reads one), so one
     /// is worked out from the texture itself (<see cref="V1ColorMask"/>): blue paint, dark metal and yellow lights.</para>
     /// </summary>
@@ -144,11 +145,82 @@ namespace UltrakillSplitscreen
                     V1ColorMask.Make(main, out Color[] own);
                     own.CopyTo(OwnColors, 0);
                 }
-                foreach (Renderer part in Parts(rig.Root))
+                foreach (Renderer part in BodyParts(rig.Root))
                 {
                     Track(part, rig.Slot);
                 }
+                TrackArms(rig);
             }
+        }
+
+        /// <summary>A player's arms or guns were (re)built (their first frame, a pickup): the new hands take their colours.</summary>
+        public static void ArmsRebuilt(Component builder)
+        {
+            SplitSession session = SplitSession.Current;
+            if (session == null || builder == null)
+            {
+                return;
+            }
+            foreach (PlayerRig rig in session.Rigs)
+            {
+                if (rig?.Root != null && builder.transform.IsChildOf(rig.Root.transform))
+                {
+                    TrackArms(rig);
+                }
+            }
+        }
+
+        private static void TrackArms(PlayerRig rig)
+        {
+            // The arms and guns this replaces are gone.
+            Bodies.RemoveAll(pair => pair.Key == null);
+            List<Renderer> gone = null;
+            foreach (Renderer renderer in OriginalMaterials.Keys)
+            {
+                if (renderer == null)
+                {
+                    (gone = gone ?? new List<Renderer>()).Add(renderer);
+                }
+            }
+            gone?.ForEach(renderer => OriginalMaterials.Remove(renderer));
+            foreach (Renderer part in ArmParts(rig.Root))
+            {
+                Track(part, rig.Slot);
+            }
+        }
+
+        /// <summary>
+        /// A player's first-person hands: everything with a texture under their arms (every fist and the whiplash),
+        /// and the gun hand that comes with each weapon (only the revolvers show one). Not the whiplash's wire, the
+        /// parry zone or effects (no texture, or a small tiled one).
+        /// </summary>
+        private static List<Renderer> ArmParts(GameObject root)
+        {
+            List<Renderer> parts = new List<Renderer>();
+            FistControl fists = root.GetComponentInChildren<FistControl>(true);
+            if (fists != null)
+            {
+                foreach (Renderer renderer in fists.GetComponentsInChildren<Renderer>(true))
+                {
+                    if ((renderer is SkinnedMeshRenderer || renderer is MeshRenderer) && renderer.sharedMaterial != null
+                        && renderer.sharedMaterial.GetTexture(MainTex) is Texture main && main.width >= 128)
+                    {
+                        parts.Add(renderer);
+                    }
+                }
+            }
+            GunControl guns = root.GetComponentInChildren<GunControl>(true);
+            if (guns != null)
+            {
+                foreach (SkinnedMeshRenderer renderer in guns.GetComponentsInChildren<SkinnedMeshRenderer>(true))
+                {
+                    if (renderer.name == "RightArm")
+                    {
+                        parts.Add(renderer);
+                    }
+                }
+            }
+            return parts;
         }
 
         public static void End()
@@ -185,10 +257,10 @@ namespace UltrakillSplitscreen
         }
 
         /// <summary>
-        /// What's painted under a player (or a copy of one): the body, and the arm that holds the gun in third person
-        /// (a copy of it comes with each weapon), in hierarchy order.
+        /// The third-person parts under a player (or a copy of one): the body, and the arm that holds the gun (a copy
+        /// of it comes with each weapon), in hierarchy order.
         /// </summary>
-        public static List<Renderer> Parts(GameObject root)
+        public static List<Renderer> BodyParts(GameObject root)
         {
             // Only under the third-person body (the first-person arms under the camera are also called RightArm).
             List<Renderer> parts = new List<Renderer>();
@@ -210,8 +282,8 @@ namespace UltrakillSplitscreen
         /// <summary>Draws a copy of a player's parts (the terminal's preview) with a player's colours.</summary>
         public static void TrackCopy(GameObject copy, GameObject source, int slot)
         {
-            List<Renderer> copies = Parts(copy);
-            List<Renderer> sources = Parts(source);
+            List<Renderer> copies = BodyParts(copy);
+            List<Renderer> sources = BodyParts(source);
             for (int i = 0; i < copies.Count && i < sources.Count; i++)
             {
                 TrackCopy(copies[i], sources[i], slot);
@@ -223,7 +295,7 @@ namespace UltrakillSplitscreen
         {
             if (copy != null)
             {
-                foreach (Renderer part in Parts(copy))
+                foreach (Renderer part in BodyParts(copy))
                 {
                     Untrack(part);
                 }

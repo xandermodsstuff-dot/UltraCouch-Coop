@@ -153,6 +153,31 @@ namespace UltrakillSplitscreen
             });
             DevBridge.Register("v1page", args => UnityEngine.Object.FindObjectsOfType<V1ColorPage>()
                 .Select(p => new { path = Dump.PathOf(p.transform), player = p.Slot + 1, title = p.Title }).ToArray());
+            DevBridge.Register("v1arms", args =>
+            {
+                // v1arms <player> [folder]: that player's painted first-person hands (their materials now), and with a
+                // folder, each hand texture and the mask made for it, as pictures.
+                PlayerRig rig = SplitSession.Current?.Rigs[int.Parse(args[0]) - 1] ?? throw new InvalidOperationException("not split");
+                string folder = args.Length > 1 ? string.Join(" ", args.Skip(1)) : null;
+                return rig.Root.GetComponentsInChildren<Renderer>(true).Where(r => V1Colors.OriginalOf(r) != null && V1ColorPartIsArm(r, rig))
+                    .Select(r =>
+                    {
+                        Texture main = V1Colors.OriginalOf(r)[0].GetTexture("_MainTex");
+                        Texture2D mask = V1ColorMask.Make(main, out Color[] own);
+                        if (folder != null)
+                        {
+                            System.IO.File.WriteAllBytes(System.IO.Path.Combine(folder, main.name + ".png"), TextureReadback.Readable(main).EncodeToPNG());
+                            System.IO.File.WriteAllBytes(System.IO.Path.Combine(folder, main.name + " mask.png"), TextureReadback.Readable(mask).EncodeToPNG());
+                        }
+                        return new
+                        {
+                            path = Dump.PathOf(r.transform).Substring(Dump.PathOf(rig.Root.transform).Length),
+                            on = r.enabled && r.gameObject.activeInHierarchy,
+                            materials = r.sharedMaterials.Select(m => m != null ? m.name : null).ToArray(),
+                            texture = main.name,
+                        };
+                    }).ToArray();
+            });
             DevBridge.Register("v1mask", args =>
             {
                 // v1mask <player> <material index> <folder>: saves the colour mask and grey copy made for that material.
@@ -164,6 +189,12 @@ namespace UltrakillSplitscreen
                 System.IO.File.WriteAllBytes(System.IO.Path.Combine(folder, "mask.png"), TextureReadback.Readable(mask).EncodeToPNG());
                 return new { main = main.name, folder, own = own.Select(c => c.ToString("F2")).ToArray() };
             });
+        }
+
+        /// <summary>First-person: under the player's camera rather than their third-person body.</summary>
+        private static bool V1ColorPartIsArm(Renderer renderer, PlayerRig rig)
+        {
+            return renderer.transform.IsChildOf(rig.MainCamera.transform);
         }
 
         private static Texture2D Solid(Color color, bool linear)

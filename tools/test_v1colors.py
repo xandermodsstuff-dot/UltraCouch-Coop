@@ -144,6 +144,28 @@ def main():
     check("view: player 1 sees player 2's V1 green", p2_seen[1] > p2_seen[0] and p2_seen[1] > p2_seen[2], f"{p2_seen} (plain {plain})")
     check("view: player 2 sees player 1's V1 red", p1_seen[0] > p1_seen[1] + 30 and p1_seen[0] > p1_seen[2] + 30, str(p1_seen))
 
+    # Each player's own first-person hands: the gun hand and every arm, whatever fist they hold.
+    for player in (1, 2):
+        hands = ok(f"v1arms {player}")
+        names = " ".join(h["path"] for h in hands)
+        painted = all("split-screen colours" in m for h in hands for m in h["materials"] if m)
+        check(f"hands: player {player}'s gun hand, Feedbacker and whiplash are all painted",
+              len(hands) >= 3 and "RightArm" in names and "Feedbacker" in names and "Hook Arm" in names and painted,
+              str([(h["path"].split("/")[-1], h["materials"]) for h in hands]))
+    ok("resetfists 1")
+    ok("resetweapons 1")
+    wait(0.5)
+    hands = ok("v1arms 1")
+    check("hands: arms and guns rebuilt mid-level (as a pickup does) are painted too",
+          len(hands) >= 3 and all("split-screen colours" in m for h in hands for m in h["materials"] if m), str(len(hands)))
+    ok("v1color 2 preset 0")
+    hands = ok("v1arms 2")
+    check("hands: Standard puts player 2's hands back to the game's own", hands and not any("split-screen colours" in m for h in hands for m in h["materials"] if m),
+          str([h["materials"] for h in hands][:3]))
+    hands = ok("v1arms 1")
+    check("hands: player 1's stay painted", all("split-screen colours" in m for h in hands for m in h["materials"] if m))
+    ok("v1color 2 preset 2")
+
     # Saved in each player's own file when the level ends.
     load("Level 1-1")
     files = [json.load(open(os.path.join(CONFIG, f"player{n}.json"), encoding="utf-8")) for n in (1, 2)]

@@ -9,6 +9,7 @@ namespace UltrakillSplitscreen
     /// Weapons and arms are created at runtime (in each player's first frame, and again when the loadout changes).
     /// Their component types must be wrapped by the current-player switch before their own first frame runs,
     /// or player 2's gun would read player 1's controls. So right after the game creates them, wrap any new types.
+    /// The new hands also take their player's V1 colours.
     /// </summary>
     [HarmonyPatch]
     internal static class RigSpawnPatches
@@ -24,6 +25,7 @@ namespace UltrakillSplitscreen
             if (PlayerContext.Active)
             {
                 ContextPatcher.PatchTypesUnder(__instance.gameObject);
+                V1Colors.ArmsRebuilt(__instance);
             }
         }
     }
