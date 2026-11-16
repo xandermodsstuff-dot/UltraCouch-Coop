@@ -24,6 +24,10 @@ namespace UltrakillSplitscreen
         private static readonly List<Body> Bodies = new List<Body>();
         private static readonly List<Body> Shown = new List<Body>();
 
+        // The camera the shown bodies are for: other cameras drawing in the middle of its draw (the portal cameras,
+        // which draw each portal's view just before it) mustn't put them back.
+        private static Camera shownFor;
+
         public static void Begin(SplitSession session)
         {
             End();
@@ -63,6 +67,11 @@ namespace UltrakillSplitscreen
             {
                 return;
             }
+            if (Shown.Count > 0)
+            {
+                // The last viewer's camera never finished drawing: put its bodies back before showing new ones.
+                RestoreShown();
+            }
             foreach (Body body in Bodies)
             {
                 if (body == viewer || body.Root == null)
@@ -81,11 +90,12 @@ namespace UltrakillSplitscreen
                 }
                 Shown.Add(body);
             }
+            shownFor = cam;
         }
 
         private static void OnPostRender(Camera cam)
         {
-            if (Shown.Count > 0)
+            if (Shown.Count > 0 && (cam == shownFor || shownFor == null))
             {
                 RestoreShown();
             }
@@ -104,6 +114,7 @@ namespace UltrakillSplitscreen
                 }
             }
             Shown.Clear();
+            shownFor = null;
         }
 
         /// <summary>The body's renderers (its held weapon changes, so this is refreshed now and then).</summary>

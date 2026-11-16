@@ -48,6 +48,12 @@ namespace UltrakillSplitscreen
 
         public static ActorKind Actor;
 
+        /// <summary>
+        /// Called after every switch with the new player: per-player state that isn't a singleton (the portal manager's
+        /// renderer, <see cref="SplitPortals"/>). Null when nothing needs it.
+        /// </summary>
+        public static Action<int> Switched;
+
         /// <summary>The current player and actor, packed so a patch can put both back afterwards.</summary>
         public static int Save()
         {
@@ -274,6 +280,7 @@ namespace UltrakillSplitscreen
             setAll?.Invoke(SlotInstances[slot]);
             Current = slot;
             SwitchCount++;
+            Switched?.Invoke(slot);
         }
 
         /// <summary>

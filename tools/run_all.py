@@ -29,6 +29,7 @@ TESTS = [
     ("test_stage8_fixes4.py", True),
     ("test_stage9.py", True),
     ("test_v1colors.py", True),
+    ("test_fraud.py", True),
     ("test_stage8_fixes3.py", True),
 ]
 

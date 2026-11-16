@@ -147,6 +147,8 @@ namespace UltrakillSplitscreen
             if (DevPerf.On) DevPerf.Lap(ref lap, "SplitLevelEnd.Tick");
             SplitLoadout.Tick();
             if (DevPerf.On) DevPerf.Lap(ref lap, "SplitLoadout.Tick");
+            SplitTheatreSky.Tick();
+            if (DevPerf.On) DevPerf.Lap(ref lap, "SplitTheatreSky.Tick");
             session.HudMirror?.Update();
             if (DevPerf.On) DevPerf.Lap(ref lap, "HudMirror.Update");
             HintHud.Apply();

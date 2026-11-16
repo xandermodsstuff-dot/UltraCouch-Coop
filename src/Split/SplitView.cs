@@ -261,12 +261,25 @@ namespace UltrakillSplitscreen
             {
                 return;
             }
+            fovCamera = cam;
+            fovSaved = cam.fieldOfView;
+            ApplyDrawFov(cam, slot);
+        }
+
+        /// <summary>
+        /// Gives a player's world camera the field of view it draws with (narrower on a top-and-bottom half). The caller
+        /// puts the old value back. Code that works out the view before the camera draws (portal views) needs it too.
+        /// </summary>
+        public static void ApplyDrawFov(Camera cam, int slot)
+        {
+            if (fovSession == null || ModConfig.Layout.Value != SplitLayout.TopAndBottom || cam == null)
+            {
+                return;
+            }
             float fullAspect = (float)Screen.width / Mathf.Max(1, Screen.height);
             Rect rect = RectFor(slot);
             float halfAspect = (Screen.width * rect.width) / Mathf.Max(1f, Screen.height * rect.height);
             float horizontal = Camera.VerticalToHorizontalFieldOfView(cam.fieldOfView, fullAspect);
-            fovCamera = cam;
-            fovSaved = cam.fieldOfView;
             cam.fieldOfView = Camera.HorizontalToVerticalFieldOfView(horizontal, halfAspect);
         }
 

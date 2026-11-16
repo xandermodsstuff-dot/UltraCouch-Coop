@@ -97,6 +97,8 @@ namespace UltrakillSplitscreen
             SplitDamage.End();
             SplitHurtZones.End();
             SplitDeath.End();
+            SplitPortals.End();
+            SplitTheatreSky.End();
             ParryFlashPatch.Shown.Clear();
             ViewIsolation.End();
             PlayerContext.End();
@@ -316,6 +318,26 @@ namespace UltrakillSplitscreen
             SplitLevelFlowStats.Reset();
             // The level's Limbo or space sky came on before player 2's renderer existed: player 2's draws it too.
             SkyboxBothRenderersPatch.AddExisting(p2.Renderer);
+            // Fraud's portals, mirrors and theatre sky for player 2: if these fail (a game update), the level still
+            // plays split, with portals and the theatre sky as player 1 sees them.
+            try
+            {
+                SplitPortals.Begin(this);
+            }
+            catch (Exception e)
+            {
+                Plugin.Log.LogError($"Portals: couldn't give player 2 their own portal views; they see player 1's: {e}");
+                SplitPortals.End();
+            }
+            try
+            {
+                SplitTheatreSky.Begin(this);
+            }
+            catch (Exception e)
+            {
+                Plugin.Log.LogError($"Theatre sky: couldn't give player 2 their own; they see player 1's: {e}");
+                SplitTheatreSky.End();
+            }
             SplitFog.Begin(this);
             if (this.Overlay != null)
             {
@@ -459,6 +481,12 @@ namespace UltrakillSplitscreen
             this.P2.Assists.gameSpeed = this.P1.Assists.gameSpeed;
             this.P2.Assists.difficultyOverride = this.P1.Assists.difficultyOverride;
             this.P2.Assists.cheatsEnabled = this.P1.Assists.cheatsEnabled;
+        }
+
+        /// <summary>An object the mod made for this level, destroyed when split-screen ends.</summary>
+        public void Own(GameObject go)
+        {
+            this.ownedObjects.Add(go);
         }
 
         private T AddHelper<T>(GameObject holder, string name) where T : MonoBehaviour

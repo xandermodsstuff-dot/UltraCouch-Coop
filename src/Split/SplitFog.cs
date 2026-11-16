@@ -82,6 +82,10 @@ namespace UltrakillSplitscreen
                 world.Apply();
                 swappedFor = null;
             }
+            if (pushed)
+            {
+                PopOwn();
+            }
             session = null;
             Own[0] = Own[1] = null;
             touching = -1;
@@ -149,6 +153,77 @@ namespace UltrakillSplitscreen
                 Own[0] = Own[1] = null;
             }
             worldTarget = target;
+        }
+
+        /// <summary>
+        /// A player walked through a portal that sets the fog on the far side (<c>Portal.SetUpdatedSkyFog</c>): the world
+        /// setting becomes that, for them; the other player keeps the fog they had.
+        /// </summary>
+        public static void PlayerChanged(int slot, bool on, Color color, float start, float end)
+        {
+            if (session == null || slot < 0)
+            {
+                return;
+            }
+            Fog target = new Fog { On = on, Color = color, Start = start, End = end };
+            int other = 1 - slot;
+            if (Own[other] == null && !target.Same(worldTarget))
+            {
+                Own[other] = worldTarget;
+            }
+            Own[slot] = null;
+            worldTarget = target;
+            if (pushed)
+            {
+                pushedWorld = target;
+            }
+        }
+
+        private static bool pushed;
+        private static Fog pushedWorld;
+
+        /// <summary>
+        /// Gives the world setting a player's own fog while the portal system works out that player's portal views
+        /// (it reads the fog then, and puts it back after each portal it draws). False if the player has none.
+        /// </summary>
+        public static bool PushOwn(int slot)
+        {
+            if (session == null || pushed || swappedFor != null || !(Own[slot] is Fog own))
+            {
+                return false;
+            }
+            pushedWorld = Fog.Now();
+            pushed = true;
+            own.Apply();
+            return true;
+        }
+
+        public static void PopOwn()
+        {
+            if (pushed)
+            {
+                pushed = false;
+                pushedWorld.Apply();
+            }
+        }
+
+        /// <summary>
+        /// The portal system draws each portal's view with its own fog and then puts back the fog it read when it set
+        /// up: the player's own fog goes back on before their camera draws.
+        /// </summary>
+        public static void Reapply(Camera camera)
+        {
+            if (swappedFor != null && camera == swappedFor)
+            {
+                for (int slot = 0; slot < 2; slot++)
+                {
+                    if (Own[slot] is Fog own && camera == session?.Rigs[slot]?.MainCamera)
+                    {
+                        own.Apply();
+                        return;
+                    }
+                }
+            }
         }
 
         /// <summary>The fog a fog area leaves its player with (as its Activate sets it, once any fade is done).</summary>

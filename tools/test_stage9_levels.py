@@ -21,6 +21,7 @@ LEVELS = ["Level 0-E", "Level 1-E", "Level 0-1", "Level 0-2", "Level 0-3", "Leve
           "Level 5-1", "Level 5-2", "Level 5-3", "Level 5-4", "Level 5-S",
           "Level 6-1", "Level 6-2",
           "Level 7-1", "Level 7-2", "Level 7-3", "Level 7-4", "Level 7-S",
+          "Level 8-1", "Level 8-2", "Level 8-3", "Level 8-4",
           "Level P-1", "Level P-2"]
 
 

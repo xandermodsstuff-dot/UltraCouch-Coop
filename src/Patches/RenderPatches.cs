@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
@@ -83,8 +84,8 @@ namespace UltrakillSplitscreen
 
     /// <summary>
     /// When a renderer starts it registers the portal system's per-camera hook. Player 2's renderer starting would
-    /// register it a second time, so portals would render twice a frame and fail. Portals in player 2's view are
-    /// stage 9 work; until then only player 1's renderer registers the hook.
+    /// register it a second time, so portals would render twice a frame and fail. Only player 1's renderer registers
+    /// it; the one hook serves both players' cameras (<see cref="SkyboxPlayer2CameraPatch"/>, <see cref="SplitPortals"/>).
     /// </summary>
     [HarmonyPatch(typeof(ULTRAKILL.Portal.PortalManagerV2), "InitCam")]
     internal static class PortalInitCamPatch
@@ -129,18 +130,23 @@ namespace UltrakillSplitscreen
         /// <summary>A sky that came on before player 2's renderer existed (at the level start) is added to it now.</summary>
         public static void AddExisting(PostProcessV2_Handler p2)
         {
-            foreach (LimboSkybox sky in Object.FindObjectsOfType<LimboSkybox>())
+            foreach (LimboSkybox sky in UnityEngine.Object.FindObjectsOfType<LimboSkybox>())
             {
                 AddLimbo.Invoke(p2, new object[] { sky });
             }
-            foreach (SpaceSkybox sky in Object.FindObjectsOfType<SpaceSkybox>())
+            foreach (SpaceSkybox sky in UnityEngine.Object.FindObjectsOfType<SpaceSkybox>())
             {
                 AddSpace.Invoke(p2, new object[] { sky });
             }
         }
     }
 
-    /// <summary>The portal system's per-camera hook draws the skies for player 2's camera with player 2's renderer.</summary>
+    /// <summary>
+    /// The portal system's per-camera hook, just before a camera draws: for "the" renderer's camera it draws the
+    /// portal views, then the skies. It now runs as the player whose camera is drawing, so for player 2's camera it
+    /// draws player 2's portal views (<see cref="SplitPortals"/>) and skies with player 2's renderer, and each
+    /// camera first binds its own portal pictures. In a level without portals player 2's skies are drawn directly.
+    /// </summary>
     [HarmonyPatch(typeof(ULTRAKILL.Portal.PortalManagerV2), "OnPreRenderCallback")]
     internal static class SkyboxPlayer2CameraPatch
     {
@@ -149,10 +155,43 @@ namespace UltrakillSplitscreen
         /// <summary>Times player 2's skies were drawn, for the test bridge.</summary>
         public static int Drawn;
 
-        private static void Postfix(Camera cam)
+        private const int NotSwitched = -1;
+
+        private static void Prefix(Camera cam, out int __state)
+        {
+            __state = NotSwitched;
+            if (!PlayerContext.Active || !SplitPortals.HasPortals)
+            {
+                return;
+            }
+            int slot = SplitPortals.SlotOfCamera(cam);
+            if (slot < 0 || (slot == PlayerContext.P2 && (!SplitPortals.Player2RenderStarted || SplitPortals.DevOff)))
+            {
+                return;
+            }
+            __state = PlayerContext.Save();
+            PlayerContext.Enter(slot);
+            SplitPortals.BindTextures(slot);
+        }
+
+        private static void Postfix(Camera cam, int __state)
         {
             SplitSession session = SplitSession.Current;
-            if (!PlayerContext.Active || session == null || cam == null || cam != session.P2.MainCamera || session.P2.Renderer == null)
+            if (!PlayerContext.Active || session == null || cam == null)
+            {
+                return;
+            }
+            if (__state != NotSwitched)
+            {
+                SplitFog.Reapply(cam);
+                if (cam == session.P2.MainCamera)
+                {
+                    Drawn++;
+                    SplitPortals.Player2Draws++;
+                }
+                return;
+            }
+            if (cam != session.P2.MainCamera || session.P2.Renderer == null)
             {
                 return;
             }
@@ -166,6 +205,15 @@ namespace UltrakillSplitscreen
             {
                 PlayerContext.Exit(previous);
             }
+        }
+
+        private static Exception Finalizer(Exception __exception, int __state)
+        {
+            if (__state != NotSwitched)
+            {
+                PlayerContext.Restore(__state);
+            }
+            return __exception;
         }
     }
 

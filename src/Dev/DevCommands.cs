@@ -21,6 +21,7 @@ namespace UltrakillSplitscreen
             DevStage9Commands.Register();
             DevColorCommands.Register();
             DevPerf.Register();
+            DevPortalCommands.Register();
             DevBridge.Register("ping", args => new { scene = SceneHelper.CurrentScene, frame = Time.frameCount, split = SplitRunner.IsSplit });
             DevBridge.Register("load", args =>
             {
