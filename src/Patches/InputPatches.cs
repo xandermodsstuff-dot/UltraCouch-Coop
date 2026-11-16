@@ -32,18 +32,14 @@ namespace UltrakillSplitscreen
                 return false;
             }
             int slot = SplitInput.OwnerOf(device);
-            if (slot == PlayerContext.P1 && (device is Gamepad || device is Joystick))
+            if (slot < 0)
             {
-                // A gamepad that isn't player 2's: nobody's (player 1 is keyboard and mouse only).
+                // A gamepad that isn't the controller player's: nobody's.
                 return false;
             }
             SplitInput.SetLastButtonDevice(slot, device);
-            InputManager manager = SplitInput.ManagerFor(slot);
-            // The game cancels a (keyboard) rebind when a gamepad button is pressed; player 2 rebinds with theirs.
-            if (manager != null && manager.IsRebinding && device is Gamepad && slot != PlayerContext.P2)
-            {
-                manager.CancelRebinding();
-            }
+            // The game cancels a (keyboard) rebind when a gamepad button is pressed. Here a gamepad press only
+            // reaches the controller player, who rebinds with it, so there's nothing to cancel.
             return false;
         }
     }
@@ -81,8 +77,9 @@ namespace UltrakillSplitscreen
     }
 
     /// <summary>
-    /// Rumble: the game rumbles "the current gamepad" for anything the player does. In split-screen only player 2
-    /// has a gamepad, so player 1's rumble requests go nowhere and the motors drive player 2's pad.
+    /// Rumble: the game rumbles "the current gamepad" for anything the player does. In split-screen only the
+    /// controller player has a gamepad, so the keyboard player's rumble requests go nowhere and the motors drive the
+    /// controller player's pad.
     /// </summary>
     [HarmonyPatch]
     internal static class RumbleRequestPatch
@@ -95,7 +92,7 @@ namespace UltrakillSplitscreen
 
         private static bool Prefix(RumbleKey key, ref PendingVibration __result)
         {
-            if (!PlayerContext.Active || PlayerContext.Current != PlayerContext.P1)
+            if (!PlayerContext.Active || PlayerContext.Current != SplitInput.KeyboardSlot)
             {
                 return true;
             }

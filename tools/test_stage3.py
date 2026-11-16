@@ -122,6 +122,9 @@ def main():
         wait(1.5)
         # The game's controller layout throws the whiplash with both shoulder buttons together.
         ok("pad button LeftShoulder 300")
+        # The chord's first button must be down in an earlier frame than the second (at 240 fps two bridge presses
+        # a few milliseconds apart can land in one frame, and then the game doesn't see a chord).
+        wait(0.05)
         ok("pad button RightShoulder 300")
         wait(0.15)
         h1c, h2c = get(1, "HookArm", "state"), get(2, "HookArm", "state")

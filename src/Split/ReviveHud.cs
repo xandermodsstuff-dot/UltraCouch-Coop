@@ -84,6 +84,14 @@ namespace UltrakillSplitscreen
                 bool isDown = slot == down;
                 half.Down.gameObject.SetActive(isDown);
                 half.Bars.SetActive(!waiting);
+                if (waiting && SplitRunner.InCyberGrind)
+                {
+                    // The Cyber Grind's checkpoint is the next wave.
+                    half.Label.text = isDown
+                        ? $"BACK AT THE NEXT WAVE\n<size=70%>WHEN PLAYER {2 - down} CLEARS THIS ONE</size>"
+                        : $"PLAYER {down + 1} IS DOWN\n<size=70%>THEY COME BACK AT THE NEXT WAVE</size>";
+                    continue;
+                }
                 if (waiting)
                 {
                     half.Label.text = isDown

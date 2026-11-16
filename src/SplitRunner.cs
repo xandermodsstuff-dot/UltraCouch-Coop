@@ -66,6 +66,16 @@ namespace UltrakillSplitscreen
         /// <summary>2-S is a visual novel (text and choices, no V1): it plays single-screen.</summary>
         private const string VisualNovelLevel = "Level 2-S";
 
+        /// <summary>The Cyber Grind's scene.</summary>
+        public const string CyberGrindScene = "Endless";
+
+        /// <summary>The Sandbox's scene.</summary>
+        public const string SandboxScene = "uk_construct";
+
+        public static bool InCyberGrind => SceneHelper.CurrentScene == CyberGrindScene;
+
+        public static bool InSandbox => SceneHelper.CurrentScene == SandboxScene;
+
         private static bool ShouldSplit()
         {
             if (!ModConfig.Enabled.Value)
@@ -73,7 +83,8 @@ namespace UltrakillSplitscreen
                 return false;
             }
             string level = SceneHelper.CurrentScene ?? "";
-            if (!level.StartsWith("Level ", System.StringComparison.Ordinal) || level == VisualNovelLevel)
+            bool campaign = level.StartsWith("Level ", System.StringComparison.Ordinal) && level != VisualNovelLevel;
+            if (!campaign && level != CyberGrindScene && level != SandboxScene)
             {
                 return false;
             }
@@ -107,6 +118,12 @@ namespace UltrakillSplitscreen
             // Enemies pick their targets before their own frame runs.
             SplitEnemies.Tick();
             if (DevPerf.On) DevPerf.Lap(ref lap, "SplitEnemies.Tick");
+        }
+
+        private void FixedUpdate()
+        {
+            // Before the game's own physics step code: projectiles' last moves are checked against the players.
+            SplitPvp.FixedTick();
         }
 
         private void LateUpdate()
@@ -149,6 +166,9 @@ namespace UltrakillSplitscreen
             if (DevPerf.On) DevPerf.Lap(ref lap, "SplitLoadout.Tick");
             SplitTheatreSky.Tick();
             if (DevPerf.On) DevPerf.Lap(ref lap, "SplitTheatreSky.Tick");
+            SplitPvp.Follow();
+            SplitPvp.ApplyPending();
+            if (DevPerf.On) DevPerf.Lap(ref lap, "SplitPvp");
             session.HudMirror?.Update();
             if (DevPerf.On) DevPerf.Lap(ref lap, "HudMirror.Update");
             HintHud.Apply();

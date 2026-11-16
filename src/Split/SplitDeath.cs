@@ -12,7 +12,8 @@ namespace UltrakillSplitscreen
     /// counted from the blood's own amount (even at full health, whatever the difficulty or assists). At
     /// <see cref="ReviveCost"/> (a split-screen option) the downed player gets up next to them at full health.</item>
     /// <item>If time runs out, the downed player comes back next to their partner at the next checkpoint the
-    /// partner takes (a checkpoint taken during the window brings them back too).</item>
+    /// partner takes (a checkpoint taken during the window brings them back too). The Cyber Grind's checkpoint is
+    /// its next wave; the Sandbox has none, so there they come back as time runs out.</item>
     /// <item>Both down: the game's own death screen; either player's restart button restarts from the last
     /// checkpoint with both players up (or the level from the start, as the game does with no checkpoint).</item>
     /// </list>
@@ -228,12 +229,21 @@ namespace UltrakillSplitscreen
         /// </summary>
         public static void CheckpointTaken(CheckPoint checkpoint)
         {
+            ComeBackSoon(checkpoint.name + " taken");
+        }
+
+        /// <summary>
+        /// Something that counts as a checkpoint happened (a checkpoint, a new Cyber Grind wave): a downed player
+        /// comes back next to their partner at the start of the next frame.
+        /// </summary>
+        public static void ComeBackSoon(string why)
+        {
             if (session == null || DownSlot < 0)
             {
                 return;
             }
             checkpointTaken = true;
-            Plugin.Log.LogInfo($"Death: {checkpoint.name} taken; player {DownSlot + 1} comes back");
+            Plugin.Log.LogInfo($"Death: {why}; player {DownSlot + 1} comes back");
         }
 
         /// <summary>For the test bridge: sets the seconds left to collect the blood.</summary>
@@ -271,6 +281,13 @@ namespace UltrakillSplitscreen
             }
             TimeLeft = Mathf.Max(0f, TimeLeft - Time.deltaTime);
             ReviveHud.UpdateClock();
+            if (TimeLeft <= 0f && SplitRunner.InSandbox)
+            {
+                // The Sandbox has no checkpoints to come back at: back next to the partner straight away.
+                Plugin.Log.LogInfo($"Death: out of time in the Sandbox; player {DownSlot + 1} comes back now");
+                Revive(DownSlot);
+                return;
+            }
             if (TimeLeft <= 0f)
             {
                 WaitingForCheckpoint = true;

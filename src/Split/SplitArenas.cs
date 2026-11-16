@@ -10,8 +10,9 @@ namespace UltrakillSplitscreen
     /// starts once every living player has walked into it.
     /// <list type="bullet">
     /// <item>A "fight trigger" is a trigger box with an arena on it (<see cref="ActivateArena"/>) or an event trigger
-    /// (<see cref="ObjectActivator"/>) that locks doors. Everything on that box that would start the fight (the
-    /// arena, its event triggers: enemies, music, boss lights) is held back together.</item>
+    /// (<see cref="ObjectActivator"/>) that seals the room: locks doors, closes doors behind the player, or switches
+    /// on a wall (Gabriel's rooms: a back wall and a door closing, no lock). Everything on that box that would start
+    /// the fight (the arena, its event triggers: enemies, music, boss lights, the wall) is held back together.</item>
     /// <item>The first player in: the fight waits. The room's way on (its other doors) is shut and locked straight
     /// away, so nobody can walk past it alone; the way in stays open for the partner.</item>
     /// <item>When every living player has walked into the trigger, the fight starts exactly as the game starts it
@@ -30,6 +31,12 @@ namespace UltrakillSplitscreen
             public readonly List<ActivateArena> Arenas = new List<ActivateArena>();
             public readonly List<ObjectActivator> Activators = new List<ObjectActivator>();
             public Door[] Doors;
+
+            /// <summary>Doors the game locks itself when the fight starts (the others it only closes).</summary>
+            public readonly HashSet<Door> GameLocks = new HashSet<Door>();
+
+            /// <summary>Walls the fight switches on (for the bridge).</summary>
+            public readonly List<GameObject> Walls = new List<GameObject>();
 
             /// <summary>Players who walked into the trigger (bit mask).</summary>
             public int Touched;
@@ -214,6 +221,7 @@ namespace UltrakillSplitscreen
                 entry = fight.Entry != null ? Dump.PathOf(fight.Entry.transform) : null,
                 lockedByUs = fight.LockedByUs.Where(d => d != null).Select(d => Dump.PathOf(d.transform)).ToArray(),
                 held = fight.Blocked.Where(c => c != null).Select(c => c.GetType().Name).ToArray(),
+                walls = fight.Walls.Where(w => w != null).Select(w => w.name).ToArray(),
                 doors = fight.Doors.Where(d => d != null).Select(d => $"{Dump.PathOf(d.transform)} {(d.locked ? "locked" : "unlocked")} {(d.open ? "open" : "closed")}").ToArray(),
             };
         }
@@ -259,9 +267,11 @@ namespace UltrakillSplitscreen
             fight.FirstIn = Enumerable.Range(0, 2).FirstOrDefault(s => (fight.Touched & (1 << s)) != 0 && Alive(s));
             int outside = 1 - fight.FirstIn;
             fight.Entry = ChooseEntry(fight, fight.FirstIn, outside, out string why);
+            // Only doors the game itself locks for the fight are locked early. Doors it merely closes (some are moving
+            // walls, as in 8-3) and walls stay as they are: the whole box is held back, so nothing closes yet.
             foreach (Door door in fight.Doors)
             {
-                if (door == null || door == fight.Entry || door.locked)
+                if (door == null || door == fight.Entry || door.locked || !fight.GameLocks.Contains(door))
                 {
                     continue;
                 }
@@ -299,7 +309,15 @@ namespace UltrakillSplitscreen
                 releasing = false;
             }
             fight.Blocked.Clear();
-            // The game has locked the room's doors itself now; the ones locked early are its to unlock.
+            // The game has locked its room's doors itself now: those are its to unlock. Doors it only closes (a
+            // room sealed with a wall) are unlocked again, as the game leaves them.
+            foreach (Door door in fight.LockedByUs)
+            {
+                if (door != null && door.locked && !fight.GameLocks.Contains(door))
+                {
+                    door.Unlock();
+                }
+            }
             fight.LockedByUs.Clear();
         }
 
@@ -386,8 +404,11 @@ namespace UltrakillSplitscreen
         }
 
         /// <summary>
-        /// A fight trigger: a trigger box with an arena that locks doors, or an event trigger that locks doors (or
-        /// starts an arena that does). Rooms that don't lock anyone in (open fields, waves in a hallway) aren't.
+        /// A fight trigger: a trigger box that seals a room. Its arenas or event triggers lock doors (or start an
+        /// arena that does), close doors behind the player, switch on a wall named as one (a closer, blocker or back
+        /// wall), or switch on a door while waking enemies. Rooms that don't shut anyone in (open fields, waves in a
+        /// hallway) aren't. From the level survey (tools\seal_survey.py): other solid things switched on are the
+        /// level-end pit's parts, broken props and pickups (0-1's gun room), so those don't count.
         /// </summary>
         private static Fight Classify(GameObject trigger)
         {
@@ -397,7 +418,8 @@ namespace UltrakillSplitscreen
                 return null;
             }
             Fight fight = new Fight { Trigger = trigger, Name = trigger.name };
-            HashSet<Door> doors = new HashSet<Door>();
+            HashSet<Door> closes = new HashSet<Door>();
+            bool wakesEnemies = false;
             foreach (ActivateArena arena in trigger.GetComponents<ActivateArena>())
             {
                 if (arena.forEnemy)
@@ -407,8 +429,9 @@ namespace UltrakillSplitscreen
                 fight.Arenas.Add(arena);
                 if (arena.doors != null)
                 {
-                    doors.UnionWith(arena.doors.Where(d => d != null));
+                    fight.GameLocks.UnionWith(arena.doors.Where(d => d != null));
                 }
+                wakesEnemies |= arena.enemies != null && arena.enemies.Any(e => e != null);
             }
             foreach (ObjectActivator activator in trigger.GetComponents<ObjectActivator>())
             {
@@ -417,13 +440,19 @@ namespace UltrakillSplitscreen
                     continue;
                 }
                 fight.Activators.Add(activator);
-                doors.UnionWith(DoorsLockedBy(activator));
+                fight.GameLocks.UnionWith(DoorsLockedBy(activator));
+                closes.UnionWith(DoorsClosedBy(activator));
+                fight.Walls.AddRange(WallsSwitchedOnBy(activator));
+                wakesEnemies |= WakesEnemies(activator);
             }
-            if (doors.Count == 0)
+            bool seals = fight.GameLocks.Count > 0 || closes.Count > 0
+                || fight.Walls.Any(w => BlockerName.IsMatch(w.name))
+                || (wakesEnemies && fight.Walls.Any(w => w.name.IndexOf("door", System.StringComparison.OrdinalIgnoreCase) >= 0));
+            if (!seals)
             {
                 return null;
             }
-            fight.Doors = doors.ToArray();
+            fight.Doors = fight.GameLocks.Union(closes).ToArray();
             Transform parent = trigger.transform.parent;
             fight.Name = (parent != null && parent.parent != null ? parent.parent.name + "/" : "") + trigger.name;
             return fight;
@@ -467,6 +496,85 @@ namespace UltrakillSplitscreen
                 }
             }
             return doors.ToArray();
+        }
+
+        /// <summary>The doors an event trigger closes (without locking them: walking up to them would open them).</summary>
+        public static Door[] DoorsClosedBy(ObjectActivator activator)
+        {
+            UltrakillEvent events = activator.events;
+            return events == null ? new Door[0] : PersistentTargets(events.onActivate, "Close").OfType<Door>().Distinct().ToArray();
+        }
+
+        /// <summary>
+        /// The walls an event trigger switches on: switched-off objects with solid level geometry in them (on the
+        /// level's environment layers) that aren't enemies or a level room (boss rooms' back walls, blockers).
+        /// </summary>
+        public static GameObject[] WallsSwitchedOnBy(ObjectActivator activator)
+        {
+            List<GameObject> walls = new List<GameObject>();
+            foreach (GameObject go in activator.events?.toActivateObjects ?? new GameObject[0])
+            {
+                if (go != null && !go.activeSelf && IsWall(go))
+                {
+                    walls.Add(go);
+                }
+            }
+            return walls.ToArray();
+        }
+
+        private static readonly int EnvironmentLayers = LayerMaskDefaults.Get(LMD.Environment);
+
+        /// <summary>Walls the levels name for what they do ("EntranceCloser", "Blockers", "Backwall").</summary>
+        private static readonly System.Text.RegularExpressions.Regex BlockerName =
+            new System.Text.RegularExpressions.Regex("(?i)closer|blocker|backwall");
+
+        private static bool IsWall(GameObject go)
+        {
+            if (go.GetComponentInChildren<EnemyIdentifier>(true) != null || go.GetComponentInChildren<ActivateArena>(true) != null || SplitRooms.IsRoom(go))
+            {
+                return false;
+            }
+            foreach (Collider collider in go.GetComponentsInChildren<Collider>(true))
+            {
+                if (!collider.isTrigger && collider.enabled && (EnvironmentLayers & (1 << collider.gameObject.layer)) != 0)
+                {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        /// <summary>Whether an event trigger wakes enemies: switches some on, or starts an arena that has some.</summary>
+        public static bool WakesEnemies(ObjectActivator activator)
+        {
+            UltrakillEvent events = activator.events;
+            if (events == null)
+            {
+                return false;
+            }
+            if ((events.toActivateObjects ?? new GameObject[0]).Any(g => g != null && g.GetComponentInChildren<EnemyIdentifier>(true) != null))
+            {
+                return true;
+            }
+            return PersistentTargets(events.onActivate, "Activate").OfType<ActivateArena>().Any(a => !a.forEnemy && a.enemies != null && a.enemies.Any(e => e != null));
+        }
+
+        /// <summary>For the test bridge (survey): what a trigger box would be to the gate, without remembering it.</summary>
+        public static object Survey(GameObject trigger)
+        {
+            Fight fight = Classify(trigger);
+            ObjectActivator[] activators = trigger.GetComponents<ObjectActivator>();
+            ActivateArena[] arenas = trigger.GetComponents<ActivateArena>();
+            return new
+            {
+                fight = fight != null,
+                arenaEnemies = arenas.Where(a => !a.forEnemy).Sum(a => a.enemies?.Count(e => e != null) ?? 0),
+                wakes = activators.Any(WakesEnemies),
+                locks = activators.SelectMany(DoorsLockedBy).Concat(arenas.Where(a => !a.forEnemy).SelectMany(a => a.doors ?? new Door[0])).Where(d => d != null).Select(d => d.name).Distinct().ToArray(),
+                closes = activators.SelectMany(DoorsClosedBy).Select(d => d.name).Distinct().ToArray(),
+                walls = activators.SelectMany(WallsSwitchedOnBy).Select(w => w.name + (SplitRooms.LocalBounds(w, out Bounds b) ? $" {b.size:F0}" : "")).ToArray(),
+                offWalls = activators.SelectMany(a => a.events?.toActivateObjects ?? new GameObject[0]).Where(g => g != null && g.activeSelf).Select(g => g.name).Take(6).ToArray(),
+            };
         }
 
         private static IEnumerable<Object> PersistentTargets(UnityEventBase e, string method)

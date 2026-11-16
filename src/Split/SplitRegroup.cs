@@ -150,7 +150,8 @@ namespace UltrakillSplitscreen
         public static string KeyName(int slot)
         {
             InputAction action = session?.Rigs[slot]?.Input?.InputSource?.Stats?.Action;
-            string fallback = slot == PlayerContext.P1 ? "TAB" : "VIEW";
+            bool keyboard = slot == SplitInput.KeyboardSlot;
+            string fallback = keyboard ? "TAB" : "VIEW";
             if (action == null)
             {
                 return fallback;
@@ -158,13 +159,13 @@ namespace UltrakillSplitscreen
             foreach (InputBinding binding in action.bindings)
             {
                 string path = binding.effectivePath ?? "";
-                bool mine = slot == PlayerContext.P1
+                bool mine = keyboard
                     ? path.StartsWith("<Keyboard>") || path.StartsWith("<Mouse>")
                     : path.StartsWith("<Gamepad>");
                 if (!binding.isComposite && mine)
                 {
                     string name = InputControlPath.ToHumanReadableString(path, InputControlPath.HumanReadableStringOptions.OmitDevice);
-                    if (slot == PlayerContext.P2 && name.ToLowerInvariant() == "select")
+                    if (!keyboard && name.ToLowerInvariant() == "select")
                     {
                         // The Xbox controller calls it View.
                         name = "VIEW";
@@ -182,7 +183,7 @@ namespace UltrakillSplitscreen
         {
             InputManager input = session.Rigs[slot]?.Input;
             return input != null && input.InputSource != null && input.InputSource.Stats != null && input.InputSource.Stats.IsPressed
-                && (slot == PlayerContext.P1 || SplitInput.Player2Pad != null);
+                && (slot == SplitInput.KeyboardSlot || SplitInput.Pad != null);
         }
 
         private static bool CanRegroup(int slot)

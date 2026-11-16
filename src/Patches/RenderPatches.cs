@@ -218,20 +218,15 @@ namespace UltrakillSplitscreen
     }
 
     /// <summary>
-    /// Player 2's input manager must never write the game's Binds.json (PLAN.md 3.15); player 2's controller layout
-    /// goes to player 2's own file instead.
+    /// Player 2's input manager must never write the game's Binds.json (PLAN.md 3.15); the controller layout goes to
+    /// the mod's own file, and keyboard binds are written by the game's own manager (<see cref="SplitSettings.BeforeSave"/>).
     /// </summary>
     [HarmonyPatch(typeof(InputManager), nameof(InputManager.SaveBindings))]
     internal static class InputManagerSavePatch
     {
         private static bool Prefix(InputManager __instance)
         {
-            if (Owners.Of(__instance) != PlayerContext.P2)
-            {
-                return true;
-            }
-            SplitSettings.SavePlayer2Bindings(__instance);
-            return false;
+            return SplitSettings.BeforeSave(__instance);
         }
     }
 }

@@ -24,7 +24,8 @@ namespace UltrakillSplitscreen
 {
     /// <summary>
     /// A SPLITSCREEN tab in the game's settings menu (main menu and pause menu) with the options both players share
-    /// (<see cref="SplitOptions"/>): screen split, enemy and boss health, blood to revive. It's built from the game's
+    /// (<see cref="SplitOptions"/>): screen split, who has the keyboard, enemy and boss health, blood to revive, PvP and
+    /// coins at players. It's built from the game's
     /// own settings system: a page described the way the game describes its pages, in a copy of the Assist tab's
     /// frame (scroll area, look, controller handling), and a copy of its button on the left. Added when a scene
     /// loads, before the menu is first opened.
@@ -257,8 +258,13 @@ namespace UltrakillSplitscreen
             category.items = new List<SettingsItem>
             {
                 Dropdown(SplitOptions.LayoutKey, "Screen split", "SIDE BY SIDE", "TOP AND BOTTOM"),
+                // The other player has the controller.
+                Dropdown(SplitOptions.ControlsKey, "Keyboard and mouse", "PLAYER 1", "PLAYER 2"),
                 Dropdown(SplitOptions.EnemyHealthKey, "Enemy and boss health", "NORMAL", "DOUBLE"),
                 BloodSlider(),
+                Dropdown(SplitOptions.PvpKey, "PvP", "OFF", "ON"),
+                // Only while PvP is on. (A side note would take the reset button's place and doesn't fit.)
+                Dropdown(SplitOptions.PvpCoinsKey, "Coins target players", "OFF", "ON"),
             };
             SettingsPage described = ScriptableObject.CreateInstance<SettingsPage>();
             described.hideFlags = HideFlags.DontUnloadUnusedAsset;

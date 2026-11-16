@@ -77,6 +77,32 @@ namespace UltrakillSplitscreen
                 }
                 return found;
             });
+            DevBridge.Register("sealsurvey", args =>
+            {
+                // sealsurvey: every trigger box with an arena or event trigger that locks or closes doors or
+                // switches on solid geometry, and whether the combat-room gate counts it as a fight.
+                HashSet<GameObject> boxes = new HashSet<GameObject>();
+                foreach (Component c in Resources.FindObjectsOfTypeAll<ActivateArena>().Cast<Component>().Concat(Resources.FindObjectsOfTypeAll<ObjectActivator>()))
+                {
+                    if (c != null && c.gameObject.scene.IsValid() && c.GetComponent<Collider>() is Collider col && col.isTrigger && c.transform.position.x < 5000f)
+                    {
+                        boxes.Add(c.gameObject);
+                    }
+                }
+                List<object> found = new List<object>();
+                foreach (GameObject box in boxes)
+                {
+                    bool any = box.GetComponents<ObjectActivator>().Any(a => !a.forEnemies && !a.disableOnExit
+                            && (SplitArenas.DoorsLockedBy(a).Length > 0 || SplitArenas.DoorsClosedBy(a).Length > 0 || SplitArenas.WallsSwitchedOnBy(a).Length > 0))
+                        || box.GetComponents<ActivateArena>().Any(a => !a.forEnemy && a.doors != null && a.doors.Any(d => d != null));
+                    if (!any)
+                    {
+                        continue;
+                    }
+                    found.Add(new { path = Dump.PathOf(box.transform), info = SplitArenas.Survey(box) });
+                }
+                return found;
+            });
             DevBridge.Register("overlay", args =>
             {
                 // overlay: the shared overlay's pieces (and their children one level down), with where they sit.

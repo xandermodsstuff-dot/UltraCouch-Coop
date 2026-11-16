@@ -64,6 +64,24 @@ namespace UltrakillSplitscreen
             SplitSession session = new SplitSession();
             session.Create(p1Movement);
             Current = session;
+            // Needs the session to be current (player 2's spawner arms are built as player 2).
+            try
+            {
+                SplitSandbox.Begin(session);
+            }
+            catch (Exception e)
+            {
+                Plugin.Log.LogError($"Sandbox: couldn't give player 2 their own spawner arms: {e}");
+            }
+            try
+            {
+                SplitPvp.Begin(session);
+            }
+            catch (Exception e)
+            {
+                Plugin.Log.LogError($"PvP: couldn't set up the players' hit-boxes; PvP hits won't land: {e}");
+                SplitPvp.End();
+            }
             return session;
         }
 
@@ -74,6 +92,9 @@ namespace UltrakillSplitscreen
                 return;
             }
             SplitArenas.End();
+            SplitCyberGrind.End();
+            SplitSandbox.End();
+            SplitPvp.End();
             SplitRegroup.End();
             SplitLevelEnd.End();
             SplitCutscenes.End();
@@ -158,6 +179,7 @@ namespace UltrakillSplitscreen
             p2.CameraController.cam = p2.MainCamera;
 
             p2.Input = this.AddHelper<InputManager>(holder, "Player 2 Input");
+            SplitSettings.Player2Manager = p2.Input;
             p2.Tracker = this.AddHelper<PlayerTracker>(holder, "Player 2 Tracker");
             CopyTrackerSettings(p1.Tracker, p2.Tracker);
             p2.Renderer = this.AddHelper<PostProcessV2_Handler>(holder, "Player 2 Renderer");
@@ -315,6 +337,7 @@ namespace UltrakillSplitscreen
             SplitCutscenes.Begin(this);
             SplitTeleports.Begin();
             SplitLoadout.Begin();
+            SplitCyberGrind.Begin();
             SplitLevelFlowStats.Reset();
             // The level's Limbo or space sky came on before player 2's renderer existed: player 2's draws it too.
             SkyboxBothRenderersPatch.AddExisting(p2.Renderer);

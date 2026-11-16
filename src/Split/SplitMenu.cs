@@ -16,7 +16,7 @@ namespace UltrakillSplitscreen
     /// - only their device moves through it (the menus' own controls are limited to that device);
     /// - only their pause button closes it;
     /// - shared code acts for them while it's open, so the settings pages show and change their settings, and the
-    ///   controls page shows their keys (player 1) or controller layout (player 2).
+    ///   controls page shows their keys (the keyboard player) or controller layout (the controller player).
     /// </summary>
     internal static class SplitMenu
     {
@@ -98,13 +98,20 @@ namespace UltrakillSplitscreen
             Owner = -1;
             LimitMenuDevices(session, PlayerContext.P1);
             SetTitles(-1);
+            SplitInput.MenuClosed();
+        }
+
+        /// <summary>Who has which device changed (the option): the menus' own controls follow.</summary>
+        public static void DevicesChanged(SplitSession session)
+        {
+            LimitMenuDevices(session, Owner >= 0 ? Owner : PlayerContext.P1);
         }
 
         /// <summary>While paused, only the owner's pause button counts (it closes the menu and sub-menus).</summary>
         public static bool OwnerOnly(int slot)
         {
-            // If player 2's controller disconnects while they have the menu, player 1 can close it.
-            return Owner < 0 || slot == Owner || (Owner == PlayerContext.P2 && SplitInput.Player2Pad == null);
+            // If the controller disconnects while its player has the menu, the keyboard player can close it.
+            return Owner < 0 || slot == Owner || (Owner == SplitInput.PadSlot && SplitInput.Pad == null);
         }
 
         public static void End()
@@ -120,17 +127,38 @@ namespace UltrakillSplitscreen
             Owner = -1;
         }
 
-        /// <summary>The menus' own controls hear only the menu owner's devices (outside the menu: player 1's).</summary>
+        /// <summary>
+        /// The menus' own controls hear only the menu owner's devices. Outside the menu they hear the keyboard and
+        /// mouse (shop terminals' mouse clicks); the controller player points with the terminal's own pointer.
+        /// </summary>
         private static void LimitMenuDevices(SplitSession session, int slot)
+        {
+            SetMenuDevices(SplitMenu.Owner >= 0 && slot == SplitInput.PadSlot);
+        }
+
+        /// <summary>
+        /// Another full-screen menu (the Sandbox's spawn menu) opened by a player: the menus' own controls hear
+        /// that player's devices until it closes (-1: back to the keyboard and mouse).
+        /// </summary>
+        public static void GiveMenuTo(int slot)
+        {
+            if (Owner >= 0)
+            {
+                return;
+            }
+            SetMenuDevices(slot >= 0 && slot == SplitInput.PadSlot);
+        }
+
+        private static void SetMenuDevices(bool pad)
         {
             InputSystemUIInputModule module = Object.FindObjectOfType<InputSystemUIInputModule>();
             if (module == null || module.actionsAsset == null)
             {
                 return;
             }
-            InputDevice[] devices = slot == PlayerContext.P2
-                ? (SplitInput.Player2Pad != null ? new InputDevice[] { SplitInput.Player2Pad } : new InputDevice[0])
-                : InputSystem.devices.Where(d => !(d is Gamepad) && !(d is Joystick)).ToArray();
+            InputDevice[] devices = pad
+                ? (SplitInput.Pad != null ? new InputDevice[] { SplitInput.Pad } : new InputDevice[0])
+                : SplitInput.KeyboardAndMouse();
             module.actionsAsset.devices = new ReadOnlyArray<InputDevice>(devices);
         }
 
@@ -170,7 +198,7 @@ namespace UltrakillSplitscreen
         private static readonly AccessTools.FieldRef<SettingsMenu.Components.SettingsItemBuilder, TMP_Text> ItemLabel =
             AccessTools.FieldRefAccess<SettingsMenu.Components.SettingsItemBuilder, TMP_Text>("label");
 
-        /// <summary>For player 2 the game's look sensitivity is their stick's, so the slider says so.</summary>
+        /// <summary>For the controller player the game's look sensitivity is their stick's, so the slider says so.</summary>
         public static void LabelForOwner(SettingsMenu.Components.SettingsItemBuilder item)
         {
             if (item?.asset == null || item.asset.preferenceKey.key != "mouseSensitivity")
@@ -180,7 +208,7 @@ namespace UltrakillSplitscreen
             TMP_Text label = ItemLabel(item);
             if (label != null)
             {
-                label.text = PlayerContext.Active && PlayerContext.Current == PlayerContext.P2 ? "STICK SENSITIVITY" : item.asset.GetLabel();
+                label.text = PlayerContext.Active && PlayerContext.Current == SplitInput.PadSlot ? "STICK SENSITIVITY" : item.asset.GetLabel();
             }
         }
 

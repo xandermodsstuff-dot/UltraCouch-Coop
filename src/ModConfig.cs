@@ -16,6 +16,13 @@ namespace UltrakillSplitscreen
         Double,
     }
 
+    /// <summary>Which player has the keyboard and mouse; the other has the controller.</summary>
+    public enum ControlsSetting
+    {
+        Player1Keyboard,
+        Player1Controller,
+    }
+
     /// <summary>
     /// The mod's own settings, stored in the r2modman profile's BepInEx\config folder (editable in r2modman's
     /// Config editor, and the shared ones on the SPLITSCREEN tab of the game's settings). Per-player game settings
@@ -29,6 +36,9 @@ namespace UltrakillSplitscreen
         public static ConfigEntry<int> ReviveBlood;
         public static ConfigEntry<bool> SplitWithoutController;
         public static ConfigEntry<bool> FriendlyFire;
+        public static ConfigEntry<bool> Pvp;
+        public static ConfigEntry<bool> PvpCoins;
+        public static ConfigEntry<ControlsSetting> Controls;
         public static ConfigEntry<bool> DevBridge;
         public static ConfigEntry<int> DevBridgePort;
 
@@ -47,6 +57,12 @@ namespace UltrakillSplitscreen
                 "Split the screen even when no controller is connected (player 2 then can't move).");
             FriendlyFire = config.Bind("Split-screen", "FriendlyFire", false,
                 "Players' explosions hurt the other player too. Off: they only hurt enemies, and yourself (rocket jumps still cost health).");
+            Pvp = config.Bind("Split-screen", "Pvp", false,
+                "PvP: the players' weapons hurt each other (shots, punches, explosions...). Also on the game's SPLITSCREEN settings tab.");
+            PvpCoins = config.Bind("Split-screen", "PvpCoins", true,
+                "With PvP on, coins can bounce shots at the other player as they do at enemies. Also on the game's SPLITSCREEN settings tab.");
+            Controls = config.Bind("Split-screen", "Controls", ControlsSetting.Player1Keyboard,
+                "Player1Keyboard: player 1 (left/top) uses the keyboard and mouse, player 2 the controller. Player1Controller: the other way round. Also on the game's SPLITSCREEN settings tab.");
             DevBridge = config.Bind("Developer", "TestBridge", false,
                 "Testing tool: lets a script on this PC load levels and read the game's state. Only reachable from this PC.");
             DevBridgePort = config.Bind("Developer", "TestBridgePort", 27631,

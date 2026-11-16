@@ -12,7 +12,7 @@ namespace UltrakillSplitscreen
     /// player?" and then hurt their target. While such code runs, the player its ray actually hit is remembered
     /// (<see cref="HitPlayer"/>) and the damage goes to them.</item>
     /// <item>Friendly fire: while a player's explosion is hitting someone, <see cref="Source"/> is that player; the
-    /// other player isn't hurt unless friendly fire is on. Your own explosions still hurt you.</item>
+    /// other player isn't hurt unless friendly fire or PvP is on. Your own explosions still hurt you.</item>
     /// <item>Explosions and shockwaves that only ever hit "the player" once now hit each player once.</item>
     /// </list>
     /// </summary>
@@ -138,7 +138,8 @@ namespace UltrakillSplitscreen
             {
                 return true;
             }
-            if (Source >= 0 && Source != hurt && !ModConfig.FriendlyFire.Value)
+            // PvP includes friendly fire: the other player's explosions hurt.
+            if (Source >= 0 && Source != hurt && !ModConfig.FriendlyFire.Value && !SplitOptions.Pvp)
             {
                 return false;
             }

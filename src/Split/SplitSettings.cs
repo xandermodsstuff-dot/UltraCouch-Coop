@@ -38,9 +38,22 @@ namespace UltrakillSplitscreen
             return PlayerContext.Active && key != null && PerPlayerKeys.Contains(key);
         }
 
+        /// <summary>
+        /// Look sensitivity belongs to the device, not the player: the mouse's is kept in player 1's file and the
+        /// stick's in player 2's (where they were before players could swap devices), whoever has them.
+        /// </summary>
+        private static int StoreFor(string key, int slot)
+        {
+            if (key == "mouseSensitivity")
+            {
+                return slot == SplitInput.PadSlot ? PlayerContext.P2 : PlayerContext.P1;
+            }
+            return slot;
+        }
+
         public static bool TryGet(string key, out JToken value)
         {
-            return PlayerStore.For(PlayerContext.Current).TryGet(key, out value);
+            return PlayerStore.For(StoreFor(key, PlayerContext.Current)).TryGet(key, out value);
         }
 
         /// <summary>
@@ -51,7 +64,7 @@ namespace UltrakillSplitscreen
         public static void Set(string key, object value)
         {
             int slot = PlayerContext.Current;
-            PlayerStore.For(slot).Set(key, JToken.FromObject(value));
+            PlayerStore.For(StoreFor(key, slot)).Set(key, JToken.FromObject(value));
             Action<string, object> handlers = PrefsManager.onPrefChanged;
             if (handlers == null)
             {
@@ -80,7 +93,7 @@ namespace UltrakillSplitscreen
             }
         }
 
-        /// <summary>The camera's look sensitivity for whoever is current (player 2: their stick sensitivity).</summary>
+        /// <summary>The camera's look sensitivity for whoever is current (the controller player: their stick sensitivity).</summary>
         public static float Sensitivity(OptionsManager options)
         {
             if (!PlayerContext.Active)
@@ -90,15 +103,73 @@ namespace UltrakillSplitscreen
             return MonoSingleton<PrefsManager>.Instance.GetFloatLocal("mouseSensitivity", options.mouseSensitivity);
         }
 
-        /// <summary>The controls page shows keyboard and mouse for player 1 and the controller for player 2.</summary>
+        /// <summary>The controls page shows keyboard and mouse for the keyboard player and the controller for the controller player.</summary>
         public static InputControlScheme Scheme(InputActions actions)
         {
-            return PlayerContext.Active && PlayerContext.Current == PlayerContext.P2 ? actions.GamepadScheme : actions.KeyboardMouseScheme;
+            return PlayerContext.Active && PlayerContext.Current == SplitInput.PadSlot ? actions.GamepadScheme : actions.KeyboardMouseScheme;
         }
 
+        /// <summary>The controller layout's file (named from when only player 2 could have the controller).</summary>
         private static string Player2BindsPath => Path.Combine(PlayerStore.Folder, "player2-controller.json");
 
-        /// <summary>Player 2's controller layout, from player 2's own file (the game only saves keyboard binds).</summary>
+        private static bool forwarding;
+
+        /// <summary>Player 2's input manager (kept after split-screen ends, until the level's objects are gone).</summary>
+        public static InputManager Player2Manager;
+
+        /// <summary>
+        /// Before an input manager saves its binds (after a rebind or reset). Controls follow the device:
+        /// <list type="bullet">
+        /// <item>the controller player's controls save the controller layout to the mod's file;</item>
+        /// <item>the keyboard binds go to the game's Binds.json as in the normal game, always written by the game's
+        /// own input manager (player 1's): if player 2 has the keyboard, their binds are copied to player 1's
+        /// controls first, so the game's manager never writes back older ones.</item>
+        /// </list>
+        /// Player 2's controls never write anything once split-screen has ended (they're switched off as the level
+        /// unloads, after the mod has let go of them): every change was saved when it was made, and theirs may be
+        /// older than player 1's.
+        /// False skips the game's own save.
+        /// </summary>
+        public static bool BeforeSave(InputManager manager)
+        {
+            if (forwarding)
+            {
+                return true;
+            }
+            SplitSession session = SplitSession.Current;
+            bool player2 = ReferenceEquals(manager, Player2Manager);
+            if (session == null || manager.InputSource == null)
+            {
+                return !player2;
+            }
+            int slot = player2 ? PlayerContext.P2 : PlayerContext.P1;
+            if (slot == SplitInput.PadSlot)
+            {
+                SavePlayer2Bindings(manager);
+                return slot == PlayerContext.P1;
+            }
+            if (slot == PlayerContext.P2)
+            {
+                InputManager p1 = session.P1.Input;
+                if (p1?.InputSource != null)
+                {
+                    JsonBindingMap.From(manager.InputSource.Actions.asset, manager.InputSource.Actions.KeyboardMouseScheme).ApplyTo(p1.InputSource.Actions.asset);
+                    forwarding = true;
+                    try
+                    {
+                        p1.SaveBindings(p1.InputSource.Actions.asset);
+                    }
+                    finally
+                    {
+                        forwarding = false;
+                    }
+                }
+                return false;
+            }
+            return true;
+        }
+
+        /// <summary>The controller layout, from the mod's own file (the game only saves keyboard binds).</summary>
         public static void LoadPlayer2Bindings(InputManager manager)
         {
             if (!File.Exists(Player2BindsPath))

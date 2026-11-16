@@ -91,7 +91,8 @@ namespace UltrakillSplitscreen
 
     /// <summary>
     /// An explosion hits each player once (the game remembers one "hit the player"), and a player's explosion
-    /// only hurts the other player with friendly fire on.
+    /// only hurts the other player with friendly fire or PvP on. With PvP, an explosion the game makes harmless to
+    /// players (rockets: rocket jumps are free) deals the other player its enemy damage (<see cref="SplitPvp.ExplosionHit"/>).
     /// </summary>
     [HarmonyPatch(typeof(Explosion), "Collide")]
     internal static class ExplosionHitPatch
@@ -107,18 +108,31 @@ namespace UltrakillSplitscreen
                 return;
             }
             SplitDamage.Source = __instance.enemy ? Owners.None : SplitDamage.OwnerOfDamage(__instance, __instance.sourceWeapon);
+            // Whose explosion it is, and whether it had already hit this player, for PvP afterwards.
+            __state |= (SplitDamage.Source + 1) << 8;
             if (slot >= 0)
             {
-                HasHitPlayer(__instance) = SplitDamage.AlreadyHit(__instance, slot);
+                bool already = SplitDamage.AlreadyHit(__instance, slot);
+                HasHitPlayer(__instance) = already;
+                if (already)
+                {
+                    __state |= 1 << 12;
+                }
             }
         }
 
         private static Exception Finalizer(Explosion __instance, Exception __exception, int __state)
         {
-            int slot = (__state >> 4) - 1;
+            int slot = ((__state >> 4) & 15) - 1;
             if (slot >= 0 && __instance != null)
             {
-                SplitDamage.SetHit(__instance, slot, HasHitPlayer(__instance));
+                bool hit = HasHitPlayer(__instance);
+                SplitDamage.SetHit(__instance, slot, hit);
+                int owner = ((__state >> 8) & 15) - 1;
+                if (hit && (__state & (1 << 12)) == 0 && owner >= 0 && owner != slot && __exception == null)
+                {
+                    SplitPvp.ExplosionHit(__instance, owner, slot);
+                }
             }
             SplitDamage.Source = (__state & 15) - 1;
             return __exception;

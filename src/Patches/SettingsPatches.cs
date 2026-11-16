@@ -161,7 +161,7 @@ namespace UltrakillSplitscreen
         }
     }
 
-    /// <summary>The camera's look speed is the current player's (player 2: their stick sensitivity).</summary>
+    /// <summary>The camera's look speed is the current player's (the controller player: their stick sensitivity).</summary>
     [HarmonyPatch(typeof(CameraController), "LateUpdate")]
     internal static class SensitivityPatch
     {
@@ -187,8 +187,8 @@ namespace UltrakillSplitscreen
     }
 
     /// <summary>
-    /// The controls page is built for the keyboard-and-mouse scheme. For player 2's menu it shows (and rebinds,
-    /// and resets) the controller scheme instead, on player 2's own controls.
+    /// The controls page is built for the keyboard-and-mouse scheme. For the controller player's menu it shows (and
+    /// rebinds, and resets) the controller scheme instead, on that player's own controls.
     /// </summary>
     [HarmonyPatch]
     internal static class ControlsSchemePatch
@@ -239,7 +239,7 @@ namespace UltrakillSplitscreen
         }
     }
 
-    /// <summary>A settings item built while player 2 has the menu gets player 2's label (stick sensitivity).</summary>
+    /// <summary>A settings item built while the controller player has the menu gets their label (stick sensitivity).</summary>
     [HarmonyPatch(typeof(SettingsMenu.Components.SettingsItemBuilder), nameof(SettingsMenu.Components.SettingsItemBuilder.ConfigureFrom))]
     internal static class SettingsLabelPatch
     {
@@ -290,13 +290,13 @@ namespace UltrakillSplitscreen
         }
     }
 
-    /// <summary>Rebinding a key for player 2 listens to their controller only.</summary>
+    /// <summary>Rebinding for the controller player listens to their controller only.</summary>
     [HarmonyPatch(typeof(InputManager), nameof(InputManager.WaitForButton))]
     internal static class Player2RebindPatch
     {
         private static void Prefix(InputManager __instance, ref List<string> allowedPaths)
         {
-            if (PlayerContext.Active && Owners.Of(__instance) == PlayerContext.P2)
+            if (PlayerContext.Active && Owners.Of(__instance) == SplitInput.PadSlot)
             {
                 allowedPaths = new List<string> { "<Gamepad>" };
             }
