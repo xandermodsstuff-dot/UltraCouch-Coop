@@ -23,6 +23,7 @@ namespace UltrakillSplitscreen
             DevPerf.Register();
             DevPortalCommands.Register();
             DevModeCommands.Register();
+            DevMethodTimer.Register();
             DevBridge.Register("ping", args => new { scene = SceneHelper.CurrentScene, frame = Time.frameCount, split = SplitRunner.IsSplit });
             DevBridge.Register("load", args =>
             {
@@ -58,9 +59,23 @@ namespace UltrakillSplitscreen
             DevBridge.Register("refs", args => Dump.WriteExternalReferences());
             DevBridge.Register("tp", args =>
             {
-                // tp <player> <x> <y> <z> [yaw]: moves a player (and turns them) without sending any input.
-                PlayerRig rig = SplitSession.Current?.Rigs[int.Parse(args[0]) - 1] ?? throw new InvalidOperationException("not split");
+                // tp <player> <x> <y> <z> [yaw]: moves a player (and turns them) without sending any input. Without
+                // split-screen, "tp 1" moves the game's own player (for single-player comparisons).
                 Vector3 position = new Vector3(float.Parse(args[1]), float.Parse(args[2]), float.Parse(args[3]));
+                if (SplitSession.Current == null && args[0] == "1" && MonoSingleton<NewMovement>.Instance != null)
+                {
+                    NewMovement single = MonoSingleton<NewMovement>.Instance;
+                    single.rb.position = position;
+                    single.transform.position = position;
+                    if (args.Length > 4)
+                    {
+                        float yaw = float.Parse(args[4]);
+                        MonoSingleton<CameraController>.Instance.ResetCamera(yaw);
+                        single.transform.rotation = Quaternion.Euler(0f, yaw, 0f);
+                    }
+                    return single.transform.position.ToString("F1");
+                }
+                PlayerRig rig = SplitSession.Current?.Rigs[int.Parse(args[0]) - 1] ?? throw new InvalidOperationException("not split");
                 rig.Movement.rb.position = position;
                 rig.Movement.transform.position = position;
                 if (args.Length > 4)

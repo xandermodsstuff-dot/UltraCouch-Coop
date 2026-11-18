@@ -49,6 +49,21 @@ namespace UltrakillSplitscreen
                     p.supportInfiniteRecursion,
                 }).ToArray();
             });
+            DevBridge.Register("portallights", args =>
+            {
+                // portallights [on|off]: each player's portal lights; on/off binds them per camera (the fix) or not.
+                if (args.Length > 0)
+                {
+                    SplitPortals.BindLights = args[0] == "on";
+                }
+                return SplitPortals.DescribeLights();
+            });
+            DevBridge.Register("portalstains", args =>
+            {
+                // portalstains on|off: bind each player's stain pictures for their portal views (the red tint fix).
+                SplitPortals.BindStains = args[0] == "on";
+                return SplitPortals.BindStains;
+            });
             DevBridge.Register("portalview", args =>
             {
                 // portalview <player> <index> [entry|exit] [metres]: stands a player that far in front of a portal side

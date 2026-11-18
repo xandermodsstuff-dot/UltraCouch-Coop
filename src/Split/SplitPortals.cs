@@ -49,6 +49,34 @@ namespace UltrakillSplitscreen
         private static readonly AccessTools.FieldRef<PortalRenderV2, int> BitsetMaxMip = AccessTools.FieldRefAccess<PortalRenderV2, int>("bitsetMaxMip");
         private static readonly AccessTools.FieldRef<PortalRenderV2, PostProcessV2_Handler> RendererOf = AccessTools.FieldRefAccess<PortalRenderV2, PostProcessV2_Handler>("pph");
 
+        // Lights on the far side of portals, which the portal surfaces and nearby geometry are lit by: each renderer
+        // works them out for its own player and sets them as shader globals, so they're bound per camera too.
+        private static readonly AccessTools.FieldRef<PortalRenderV2, int> LightCount = AccessTools.FieldRefAccess<PortalRenderV2, int>("portalLightCount");
+        private static readonly AccessTools.FieldRef<PortalRenderV2, Vector4[]> LightPositions = AccessTools.FieldRefAccess<PortalRenderV2, Vector4[]>("globalPortalLightPositions");
+        private static readonly AccessTools.FieldRef<PortalRenderV2, Vector4[]> LightDirs = AccessTools.FieldRefAccess<PortalRenderV2, Vector4[]>("globalPortalLightDirs");
+        private static readonly AccessTools.FieldRef<PortalRenderV2, Vector4[]> LightColors = AccessTools.FieldRefAccess<PortalRenderV2, Vector4[]>("globalPortalLightColors");
+        private static readonly AccessTools.FieldRef<PortalRenderV2, Vector4[]> LightAttens = AccessTools.FieldRefAccess<PortalRenderV2, Vector4[]>("globalPortalLightAttens");
+        private static readonly AccessTools.FieldRef<PortalRenderV2, Vector4[]> LightPlanes = AccessTools.FieldRefAccess<PortalRenderV2, Vector4[]>("globalPortalLightPlanes");
+        private static readonly int LightCountId = Shader.PropertyToID("_PortalLightCount");
+        private static readonly int LightPositionsId = Shader.PropertyToID("_PortalLightPositions");
+        private static readonly int LightDirsId = Shader.PropertyToID("_PortalLightDirs");
+        private static readonly int LightColorsId = Shader.PropertyToID("_PortalLightColors");
+        private static readonly int LightAttensId = Shader.PropertyToID("_PortalLightAttens");
+        private static readonly int LightPlanesId = Shader.PropertyToID("_PortalLightPlanes");
+
+        /// <summary>Test bridge: bind each player's portal lights per camera (on), or leave the last renderer's for both.</summary>
+        public static bool BindLights = true;
+
+        /// <summary>Test bridge: bind each player's stain pictures for their portal views (on), or not (the red tint).</summary>
+        public static bool BindStains = true;
+
+        private static readonly int BloodstainTexId = Shader.PropertyToID("_BloodstainTex");
+        private static readonly int OilStainTexId = Shader.PropertyToID("_OilStainTex");
+        private static readonly int WorldNormalId = Shader.PropertyToID("_WorldNormal");
+        private static readonly int ProjectionParamsNonObliqueId = Shader.PropertyToID("_ProjectionParams_NonOblique");
+        private static readonly int InvProjectionNonObliqueId = Shader.PropertyToID("_InvProjection_NonOblique");
+        private static readonly int ZBufferParamsNonObliqueId = Shader.PropertyToID("_ZBufferParams_NonOblique");
+
         private static readonly int PortalDepthId = Shader.PropertyToID("_PortalDepth");
         private static readonly int PortalOcclusionDataId = Shader.PropertyToID("_PortalOcclusionData");
         private static readonly int PortalCompositeColorId = Shader.PropertyToID("_PortalCompositeColor");
@@ -481,7 +509,50 @@ namespace UltrakillSplitscreen
             BindBuffer.SetGlobalTexture(PortalCompositeColorId, composite[0]);
             BindBuffer.SetGlobalTexture(PortalCompositeOutlineId, composite[1]);
             BindBuffer.SetGlobalTexture(PortalCompositeOcclusionId, occlusion[0]);
+            // Portal views are drawn with the blood and oil stains laid over them, read from the stain picture the
+            // camera's own stain pass names in shader globals (with its normals and projection). Those globals hold
+            // whichever camera's pass ran last: player 2's, whose stain picture is left cleared to white, and the stain
+            // overlay then turned player 1's portal views red. Each camera's portal views get their own player's.
+            if (BindStains && renderer.reusableBufferB != null && renderer.mainCam != null)
+            {
+                Camera cam = renderer.mainCam;
+                BindBuffer.SetGlobalTexture(BloodstainTexId, renderer.reusableBufferB.colorBuffer);
+                BindBuffer.SetGlobalTexture(OilStainTexId, renderer.reusableBufferB.colorBuffer);
+                if (renderer.viewNormal != null)
+                {
+                    BindBuffer.SetGlobalTexture(WorldNormalId, renderer.viewNormal.colorBuffer);
+                }
+                BindBuffer.SetGlobalVector(ProjectionParamsNonObliqueId, PostProcessV2_Handler.GetProjectionParams(cam));
+                BindBuffer.SetGlobalMatrix(InvProjectionNonObliqueId, cam.projectionMatrix.inverse);
+                BindBuffer.SetGlobalVector(ZBufferParamsNonObliqueId, PostProcessV2_Handler.ZBufferParams(cam));
+            }
+            if (BindLights && LightPositions(render) != null)
+            {
+                BindBuffer.SetGlobalFloat(LightCountId, LightCount(render));
+                BindBuffer.SetGlobalVectorArray(LightPositionsId, LightPositions(render));
+                BindBuffer.SetGlobalVectorArray(LightDirsId, LightDirs(render));
+                BindBuffer.SetGlobalVectorArray(LightColorsId, LightColors(render));
+                BindBuffer.SetGlobalVectorArray(LightAttensId, LightAttens(render));
+                BindBuffer.SetGlobalVectorArray(LightPlanesId, LightPlanes(render));
+            }
             Graphics.ExecuteCommandBuffer(BindBuffer);
+        }
+
+        /// <summary>For the test bridge: each renderer's portal lights, and what's bound now.</summary>
+        public static object DescribeLights()
+        {
+            return new
+            {
+                bind = BindLights,
+                bound = Shader.GetGlobalFloat(LightCountId),
+                renderers = Renders.Select((r, i) => r == null ? null : new
+                {
+                    player = i + 1,
+                    count = LightCount(r),
+                    colors = (LightColors(r) ?? new Vector4[0]).Take(LightCount(r)).Select(c => c.ToString("F2")).ToArray(),
+                    positions = (LightPositions(r) ?? new Vector4[0]).Take(LightCount(r)).Select(c => c.ToString("F0")).ToArray(),
+                }).ToArray(),
+            };
         }
 
         /// <summary>For the test bridge.</summary>

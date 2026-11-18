@@ -146,10 +146,16 @@ def fog():
     wait(1.0)
     off = ok("fog")
     ok("fogarea remove")
-    check("fog: player 1 walking into a fog area gets its fog; player 2 keeps theirs", one["world"] == "on 0-6 m" and one["own"] == [None, before["world"]], str(one))
+    # Fog descriptions end with their colour ("on 0-6 m #990000"); only the distances are compared here.
+    def short(text):
+        return text.split(" #")[0] if isinstance(text, str) else text
+
+    check("fog: player 1 walking into a fog area gets its fog; player 2 keeps theirs",
+          short(one["world"]) == "on 0-6 m" and [short(x) for x in one["own"]] == [None, short(before["world"])], str(one))
     check("fog: player 2's camera draws with player 2's own fog", ok("fog")["ownFogDraws"] > draws or off["ownFogDraws"] > draws)
     check("fog: player 2 walking into the same area gets it too", both["own"] == [None, None], str(both))
-    check("fog: player 1 walking out into 'no fog' leaves player 2 in the fog", off["world"] == "off" and off["own"] == [None, "on 0-6 m"], str(off))
+    check("fog: player 1 walking out into 'no fog' leaves player 2 in the fog",
+          short(off["world"]) == "off" and [short(x) for x in off["own"]] == [None, "on 0-6 m"], str(off))
 
 
 def sky():

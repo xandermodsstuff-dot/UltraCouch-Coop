@@ -40,7 +40,7 @@ namespace UltrakillSplitscreen
 
             public override string ToString()
             {
-                return this.On ? $"on {this.Start:F0}-{this.End:F0} m" : "off";
+                return this.On ? $"on {this.Start:F0}-{this.End:F0} m #{ColorUtility.ToHtmlStringRGB(this.Color)}" : "off";
             }
         }
 

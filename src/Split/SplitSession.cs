@@ -95,6 +95,7 @@ namespace UltrakillSplitscreen
             SplitCyberGrind.End();
             SplitSandbox.End();
             SplitPvp.End();
+            SplitTriggerLoops.End();
             SplitRegroup.End();
             SplitLevelEnd.End();
             SplitCutscenes.End();

@@ -16,6 +16,60 @@ namespace UltrakillSplitscreen
         public static void Register()
         {
             DevBridge.Register("pvp", args => SplitPvp.Describe());
+            DevBridge.Register("triggerloops", args => new { held = SplitTriggerLoops.Held, last = SplitTriggerLoops.LastHeld });
+            DevBridge.Register("rendersettings", args =>
+            {
+                // rendersettings: the world's lighting settings and every light that's on (colour, intensity, range).
+                Vector3 at = (SplitSession.Current?.P1.Movement ?? MonoSingleton<NewMovement>.Instance).transform.position;
+                return new
+                {
+                    ambientMode = RenderSettings.ambientMode.ToString(),
+                    ambientLight = RenderSettings.ambientLight.ToString("F2"),
+                    ambientSky = RenderSettings.ambientSkyColor.ToString("F2"),
+                    ambientEquator = RenderSettings.ambientEquatorColor.ToString("F2"),
+                    ambientGround = RenderSettings.ambientGroundColor.ToString("F2"),
+                    ambientIntensity = RenderSettings.ambientIntensity,
+                    skybox = RenderSettings.skybox != null ? RenderSettings.skybox.name : null,
+                    fog = $"{RenderSettings.fog} #{ColorUtility.ToHtmlStringRGB(RenderSettings.fogColor)} {RenderSettings.fogMode} {RenderSettings.fogStartDistance:F0}-{RenderSettings.fogEndDistance:F0} density {RenderSettings.fogDensity:F3}",
+                    splitFog = SplitSession.Current != null ? SplitFog.Describe() : null,
+                    lights = UnityEngine.Object.FindObjectsOfType<Light>().Where(l => l.isActiveAndEnabled && l.intensity > 0f)
+                        .OrderBy(l => l.type == LightType.Directional ? 0f : (l.transform.position - at).sqrMagnitude)
+                        .Take(args.Length > 0 ? int.Parse(args[0]) : 15)
+                        .Select(l => $"{Dump.PathOf(l.transform)} {l.type} #{ColorUtility.ToHtmlStringRGB(l.color)} x{l.intensity:F1} r{l.range:F0} @{l.transform.position:F0} mask {l.cullingMask:X}")
+                        .ToArray(),
+                };
+            });
+            DevBridge.Register("fogreset", args =>
+            {
+                // fogreset: both players take the world's fog (as after a checkpoint restart).
+                SplitFog.Restart();
+                return SplitFog.Describe();
+            });
+            DevBridge.Register("component", args =>
+            {
+                // component <path> <Type> [true|false]: whether a component is switched on (and switches it).
+                Transform t = Resources.FindObjectsOfTypeAll<Transform>().FirstOrDefault(x => x.gameObject.scene.IsValid() && Dump.PathOf(x) == args[0])
+                    ?? throw new ArgumentException("not found: " + args[0]);
+                Behaviour behaviour = t.GetComponents<Behaviour>().FirstOrDefault(b => b.GetType().Name == args[1]) ?? throw new ArgumentException("no " + args[1]);
+                if (args.Length > 2)
+                {
+                    behaviour.enabled = bool.Parse(args[2]);
+                }
+                return behaviour.enabled;
+            });
+            DevBridge.Register("fullscreen", args =>
+            {
+                // fullscreen on|off: player 1's view on the whole screen (as at a level end), or split again.
+                SplitView.SetFullScreen(SplitView.FullScreenReason.LevelEnd, args[0] == "on");
+                return SplitView.FullScreenReasons.ToString();
+            });
+            DevBridge.Register("endsplit", args =>
+            {
+                // endsplit: ends split-screen where the players are (player 2 goes, player 1 plays on single-player),
+                // to see the game's own picture of a spot the split brought them to.
+                SplitSession.End();
+                return "single-player";
+            });
             DevBridge.Register("pvpoption", args =>
             {
                 // pvpoption <pvp|coins> <true|false>: the SPLITSCREEN tab's option, as the menu sets it (writes the

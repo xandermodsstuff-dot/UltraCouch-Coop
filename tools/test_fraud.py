@@ -6,6 +6,10 @@ Same setup as the other tests (TestBridge and SplitWithoutController on). Loads 
   further down the hallway). Both see a view through it, the halves match, and with player 2's portal handling
   switched off (as before) player 2's half doesn't. Then each walks through it.
 - 8-2: the theatre sky has a twin for player 2, each picture is the size of a half, each camera binds its own.
+- 8-2's opening street, split in two by the canal portal: one player on each half doesn't make its music switches
+  fire each other every physics step (it ran at 5 fps); the frame rate stays up.
+- 8-1, the hotel room past the "15 -> 16" portal (checkpoint 4): the view through the portal isn't tinted red in either
+  half (the stain overlay read the other player's stain picture), and is with that fix switched off.
 - 8-1 to 8-4: each starts split with both players up and no errors from the mod.
 
     python tools/test_fraud.py
@@ -171,6 +175,81 @@ def theatre_sky():
     check("each camera binds its own theatre picture every frame", ok("theatre")["binds"] > first)
 
 
+def canal_street():
+    check("8-2 starts in split-screen (street)", load("Level 8-2"))
+    wait(3.0)
+    ok("tp 1 0 0.5 253 0")
+    ok("tp 2 1.5 0.5 253 0")
+    wait(0.5)
+    ok("key W 4500")
+    ok("pad stick left 0 1 4500")
+    wait(5.0)
+    held = ok("triggerloops")["held"]
+    ok("perf uncap")
+    ok("perf start")
+    ok("tp 1 -8 -11 330 0")
+    ok("tp 2 292 -11 330 0")
+    wait(2.0)
+    ok("perf read")
+    wait(3.0)
+    r = ok("perf read 4")
+    ok("perf stop")
+    ok("perf cap")
+    after = ok("triggerloops")
+    print(f"      street halves apart: {r['fps']:.0f} fps, slowest frame {r['ms']['max']:.1f} ms, loops held {after['held'] - held} ({after['last']})")
+    check("8-2: one player on each half of the canal street, the switches stop looping", after["held"] > held, str(after))
+    check("8-2: ...and the frame rate stays up (it was 5 fps)", r["fps"] > 60 and r["ms"]["max"] < 60, f"{r['fps']:.0f} fps, max {r['ms']['max']:.1f} ms")
+
+
+def red_portal():
+    check("8-1 starts in split-screen (portal colours)", load("Level 8-1"))
+    wait(3.0)
+    # The route the checkpoint tour takes (each checkpoint taken, both players looking round it), which brings the
+    # level's rooms along; jumping straight to checkpoint 4 leaves them switched off.
+    index = 0
+    seen = set()
+    arrived = False
+    while not arrived:
+        target = ok(f"goto 1 CheckPoint {index}")
+        index += 1
+        x, y, z = ast.literal_eval(target["position"])
+        if abs(x) > 5000 or abs(z) > 5000 or target["target"] in seen:
+            continue
+        seen.add(target["target"])
+        wait(1.5)
+        for yaw in (0, 90, 180, 270):
+            p1 = players()[0]
+            px, py, pz = ast.literal_eval(p1["position"])
+            ok(f"tp 1 {px} {py} {pz} {yaw}")
+            ok("regroup 2")
+            wait(1.2)
+            if target["target"] == "Checkpoints/Checkpoint (4)" and yaw == 180:
+                arrived = True
+                break
+            wait(0.5)
+    layout = ok("state")["layout"]
+
+    def greenness(path):
+        # Green over red in the top left of each half (the city seen through the portal); red-tinted it's near 0.
+        image = Image.open(path).convert("RGB")
+        w, h = image.size
+        boxes = [(0, 0, w // 4, h // 6), (0, h // 2, w // 4, h // 2 + h // 6)] if layout == "TopAndBottom"             else [(0, 0, w // 8, h // 3), (w // 2, 0, w // 2 + w // 8, h // 3)]
+        out = []
+        for box in boxes:
+            r, g, b = ImageStat.Stat(image.crop(box)).mean
+            out.append(g / max(r, 1.0))
+        return out
+
+    good = greenness(capture("portal_colours.png"))
+    ok("portalstains off")
+    wait(1.0)
+    bad = greenness(capture("portal_colours_old.png"))
+    ok("portalstains on")
+    print(f"      green/red through the portal: {good[0]:.2f} / {good[1]:.2f} (fix off: {bad[0]:.2f} / {bad[1]:.2f})")
+    check("8-1: the view through the portal isn't red in either half", min(good) > 0.5, str(good))
+    check("8-1: ...and is red with the stain fix switched off (as before)", max(bad) < 0.3, str(bad))
+
+
 def every_level():
     for level in ("Level 8-1", "Level 8-2", "Level 8-3", "Level 8-4"):
         start = log_size()
@@ -190,6 +269,8 @@ def main():
     os.makedirs(OUT, exist_ok=True)
     portals_and_walking()
     theatre_sky()
+    canal_street()
+    red_portal()
     every_level()
     return report()
 

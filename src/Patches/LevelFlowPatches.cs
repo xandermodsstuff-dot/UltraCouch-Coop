@@ -68,20 +68,26 @@ namespace UltrakillSplitscreen
     [HarmonyPatch(typeof(ObjectActivator), "OnTriggerEnter")]
     internal static class ActivatorTriggerPatch
     {
-        private static void Prefix(ObjectActivator __instance, Collider other, out int __state)
+        private static bool Prefix(ObjectActivator __instance, Collider other, out int __state)
         {
             __state = Owners.None;
             if (!PlayerContext.Active || __instance.forEnemies || other == null || !other.CompareTag("Player"))
             {
-                return;
+                return true;
             }
             int slot = Owners.BodyOf(other);
             if (slot >= 0)
             {
+                // Two players can make a pair of switch boxes fire each other forever (SplitTriggerLoops).
+                if (!SplitTriggerLoops.AllowEnter(__instance, other, slot))
+                {
+                    return false;
+                }
                 __state = slot;
                 SplitRooms.TouchedActivator(__instance.gameObject, slot);
                 SplitArenas.Touched(__instance.gameObject, slot);
             }
+            return true;
         }
 
         private static void Postfix(ObjectActivator __instance, int __state)
@@ -90,6 +96,21 @@ namespace UltrakillSplitscreen
             {
                 SplitRooms.AfterTouchedActivator(__instance, __state);
             }
+        }
+    }
+
+    /// <summary>A player leaving an event trigger box whose entry was ignored as a loop: ignored too, so its count stays right.</summary>
+    [HarmonyPatch(typeof(ObjectActivator), "OnTriggerExit")]
+    internal static class ActivatorTriggerExitPatch
+    {
+        private static bool Prefix(ObjectActivator __instance, Collider other)
+        {
+            if (!PlayerContext.Active || __instance.forEnemies || other == null || !other.CompareTag("Player"))
+            {
+                return true;
+            }
+            int slot = Owners.BodyOf(other);
+            return slot < 0 || SplitTriggerLoops.AllowExit(__instance, slot);
         }
     }
 
