@@ -388,4 +388,50 @@ namespace UltrakillSplitscreen
             }
         }
     }
+
+    /// <summary>
+    /// Remembers the enemy hit and how hard while its damage is dealt, so <see cref="DoubleHealthBloodPatch"/> can
+    /// give the blood the size the hit would have had at normal health.
+    /// </summary>
+    [HarmonyPatch(typeof(EnemyIdentifier), nameof(EnemyIdentifier.DeliverDamage))]
+    internal static class DoubleHealthHitPatch
+    {
+        private static void Prefix(EnemyIdentifier __instance, GameObject target, float multiplier, float critMultiplier, bool ignoreTotalDamageTakenMultiplier, out bool __state)
+        {
+            __state = false;
+            if (PlayerContext.Active && SplitOptions.EnemyHealthMultiplier > 1f)
+            {
+                DoubleHealthBlood.Push(__instance, target, multiplier, critMultiplier, ignoreTotalDamageTakenMultiplier);
+                __state = true;
+            }
+        }
+
+        private static Exception Finalizer(Exception __exception, bool __state)
+        {
+            if (__state)
+            {
+                DoubleHealthBlood.Pop();
+            }
+            return __exception;
+        }
+    }
+
+    /// <summary>
+    /// The DOUBLE enemy health option divides every hit by two (<see cref="EnemyHealthOptionPatch"/>), and each enemy
+    /// picks its blood from the divided hit: anything under one point of damage only makes the smallest spray (10 blood
+    /// instead of 20-50). So enemies barely bled on DOUBLE, and a revive (blood collected) took several times as long.
+    /// A small spray from a hit that would have made a full one at normal health is made full again.
+    /// </summary>
+    [HarmonyPatch(typeof(BloodsplatterManager), nameof(BloodsplatterManager.GetGore),
+        new[] { typeof(GoreType), typeof(bool), typeof(bool), typeof(bool), typeof(EnemyIdentifier), typeof(bool) })]
+    internal static class DoubleHealthBloodPatch
+    {
+        private static void Prefix(ref GoreType got, bool isSandified, bool isBlessed, EnemyIdentifier eid)
+        {
+            if (got == GoreType.Small && !isSandified && !isBlessed && eid != null && PlayerContext.Active)
+            {
+                got = DoubleHealthBlood.FullSize(eid, got);
+            }
+        }
+    }
 }

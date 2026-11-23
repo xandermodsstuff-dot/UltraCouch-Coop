@@ -52,6 +52,9 @@ namespace UltrakillSplitscreen
 
         public static void Register()
         {
+            // warmup: the ahead-of-time wrapping of spawnable types (ContextWarmUp): queued, done, time spent, and
+            // types still wrapped mid-level after it finished.
+            DevBridge.Register("warmup", args => ContextWarmUp.Describe());
             DevBridge.Register("perf", args =>
             {
                 // perf start|read [n]|stop|uncap|cap: frame timing (see the class comment). uncap lifts the frame

@@ -151,6 +151,29 @@ namespace UltrakillSplitscreen
         }
     }
 
+    /// <summary>
+    /// The shop's variation tip and the level stats tip name a key in the game's own text: each half shows its own
+    /// player's key or button (<see cref="SplitHudText.PrepareFixedKeys"/>).
+    /// </summary>
+    [HarmonyPatch(typeof(HudMessageReceiver), nameof(HudMessageReceiver.SendHudMessage))]
+    internal static class FixedKeyMessagePatch
+    {
+        private static void Prefix(ref string newmessage, ref string newinput, ref string newmessage2, bool inputBeenProcessed)
+        {
+            if (!PlayerContext.Active || inputBeenProcessed)
+            {
+                return;
+            }
+            string full = SplitHudText.PrepareFixedKeys(newmessage, newinput, newmessage2);
+            if (full != null)
+            {
+                newmessage = full;
+                newinput = "";
+                newmessage2 = "";
+            }
+        }
+    }
+
     /// <summary>The message box put a message together: its copies on each half show each player's version of it.</summary>
     [HarmonyPatch(typeof(HudMessageReceiver), "ShowHudMessage")]
     internal static class MessageShownPatch

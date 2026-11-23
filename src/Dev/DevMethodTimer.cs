@@ -26,6 +26,7 @@ namespace UltrakillSplitscreen
             public long Ticks;
             public long Max;
             public int Calls;
+            public long Alloc;
         }
 
         private static readonly Dictionary<MethodBase, Stats> Timed = new Dictionary<MethodBase, Stats>();
@@ -44,6 +45,12 @@ namespace UltrakillSplitscreen
                         return Add(FixedCoroutines());
                     case "physicscallbacks":
                         return Add(PhysicsCallbacks());
+                    case "modmethods":
+                        // modmethods: every method of the mod's own (not the test bridge's), patches included.
+                        return Add(ModMethods());
+                    case "unitycallbacks":
+                        // unitycallbacks Update|LateUpdate|FixedUpdate ...: that callback on every game behaviour.
+                        return Add(UnityCallbacks(new HashSet<string>(args.Skip(1))));
                     case "allcoroutines":
                         return Add(Coroutines(false));
                     case "spy":
@@ -51,12 +58,16 @@ namespace UltrakillSplitscreen
                         return Spy(args.Skip(1).SelectMany(Resolve));
                     case "spyread":
                         return SpyCounts.OrderByDescending(p => p.Value).Take(args.Length > 1 ? int.Parse(args[1]) : 15).Select(p => $"{p.Value}x {p.Key}").ToArray();
+                    case "alloc":
+                        countAlloc = args.Length > 1 && args[1] == "on";
+                        return countAlloc;
                     case "read":
-                        return Read(args.Length > 1 ? int.Parse(args[1]) : 15);
+                        // read [n] [total]: the slowest single calls first, or (total) the most time in all.
+                        return Read(args.Length > 1 ? int.Parse(args[1]) : 15, args.Contains("total"));
                     case "clear":
                         foreach (Stats stats in Timed.Values)
                         {
-                            stats.Ticks = stats.Max = stats.Calls = 0;
+                            stats.Ticks = stats.Max = stats.Alloc = stats.Calls = 0;
                         }
                         return "cleared";
                     case "off":
@@ -97,6 +108,48 @@ namespace UltrakillSplitscreen
                 foreach (MethodInfo method in AccessTools.GetDeclaredMethods(type))
                 {
                     if (CallbackNames.Contains(method.Name) && method.GetMethodBody() != null)
+                    {
+                        yield return method;
+                    }
+                }
+            }
+        }
+
+        /// <summary>The mod's own methods (its patches, per-frame work and helpers), not the test bridge's.</summary>
+        private static IEnumerable<MethodBase> ModMethods()
+        {
+            foreach (Type type in AccessTools.GetTypesFromAssembly(typeof(DevMethodTimer).Assembly))
+            {
+                if (type.IsGenericTypeDefinition || type.Name.StartsWith("Dev") || type == typeof(Dump) || type.IsInterface
+                    || type.Name.Contains("<") || typeof(Delegate).IsAssignableFrom(type))
+                {
+                    continue;
+                }
+                foreach (MethodInfo method in AccessTools.GetDeclaredMethods(type))
+                {
+                    if (method.IsAbstract || method.IsGenericMethodDefinition || method.GetMethodBody() == null || method.Name.Contains("<")
+                        || method.Name == "TargetMethods" || method.Name == "TargetMethod" || method.Name == "Transpiler" || method.Name == "Prepare"
+                        || method.GetParameters().Any(p => p.ParameterType.IsByRef && p.ParameterType.GetElementType().IsValueType && p.Name.StartsWith("__") == false && p.IsOut))
+                    {
+                        continue;
+                    }
+                    yield return method;
+                }
+            }
+        }
+
+        /// <summary>Every game behaviour's methods with these names (Update, LateUpdate, FixedUpdate...).</summary>
+        private static IEnumerable<MethodBase> UnityCallbacks(HashSet<string> names)
+        {
+            foreach (Type type in AccessTools.GetTypesFromAssembly(typeof(NewMovement).Assembly))
+            {
+                if (!typeof(MonoBehaviour).IsAssignableFrom(type) || type.IsGenericTypeDefinition)
+                {
+                    continue;
+                }
+                foreach (MethodInfo method in AccessTools.GetDeclaredMethods(type))
+                {
+                    if (names.Contains(method.Name) && method.GetParameters().Length == 0 && method.GetMethodBody() != null)
                     {
                         yield return method;
                     }
@@ -198,18 +251,36 @@ namespace UltrakillSplitscreen
             return $"{method.DeclaringType?.FullName}.{method.Name}";
         }
 
-        private static void Prefix(out long __state)
+        /// <summary>When on (<c>timemethods alloc on</c>), each timed call also measures the managed memory it took.</summary>
+        private static bool countAlloc;
+
+        private struct Probe
         {
-            __state = Stopwatch.GetTimestamp();
+            public long Start;
+            public long Memory;
         }
 
-        private static void Postfix(long __state, MethodBase __originalMethod)
+        private static void Prefix(out Probe __state)
         {
-            long ticks = Stopwatch.GetTimestamp() - __state;
+            __state.Memory = countAlloc ? UnityEngine.Profiling.Profiler.GetMonoUsedSizeLong() : 0;
+            __state.Start = Stopwatch.GetTimestamp();
+        }
+
+        private static void Postfix(Probe __state, MethodBase __originalMethod)
+        {
+            long ticks = Stopwatch.GetTimestamp() - __state.Start;
             if (Timed.TryGetValue(__originalMethod, out Stats stats))
             {
                 stats.Ticks += ticks;
                 stats.Calls++;
+                if (countAlloc)
+                {
+                    long grown = UnityEngine.Profiling.Profiler.GetMonoUsedSizeLong() - __state.Memory;
+                    if (grown > 0)
+                    {
+                        stats.Alloc += grown;
+                    }
+                }
                 if (ticks > stats.Max)
                 {
                     stats.Max = ticks;
@@ -217,12 +288,13 @@ namespace UltrakillSplitscreen
             }
         }
 
-        private static object Read(int top)
+        private static object Read(int top, bool byTotal)
         {
             double ms = 1000.0 / Stopwatch.Frequency;
-            return Timed.Where(p => p.Value.Calls > 0).OrderByDescending(p => p.Value.Max)
+            return Timed.Where(p => p.Value.Calls > 0).OrderByDescending(p => countAlloc ? p.Value.Alloc : byTotal ? p.Value.Ticks : p.Value.Max)
                 .Take(top)
-                .Select(p => $"{Name(p.Key)}: calls {p.Value.Calls}, total {p.Value.Ticks * ms:F1} ms, slowest {p.Value.Max * ms:F2} ms")
+                .Select(p => $"{Name(p.Key)}: calls {p.Value.Calls}, total {p.Value.Ticks * ms:F1} ms, slowest {p.Value.Max * ms:F2} ms"
+                    + (countAlloc ? $", alloc {p.Value.Alloc / 1024.0:F1} KB" : ""))
                 .ToArray();
         }
     }

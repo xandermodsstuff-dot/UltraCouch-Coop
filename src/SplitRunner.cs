@@ -177,6 +177,8 @@ namespace UltrakillSplitscreen
             {
                 ContextPatcher.SweepLateTypes(session.P2.Root);
             }
+            ContextWarmUp.Step();
+            if (DevPerf.On) DevPerf.Lap(ref lap, "ContextWarmUp.Step");
             if (Time.frameCount % 600 == 0)
             {
                 PlayerStore.FlushAll();

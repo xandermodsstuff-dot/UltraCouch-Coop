@@ -23,6 +23,7 @@ namespace UltrakillSplitscreen
             DevPerf.Register();
             DevPortalCommands.Register();
             DevModeCommands.Register();
+            DevGoreCommands.Register();
             DevMethodTimer.Register();
             DevBridge.Register("ping", args => new { scene = SceneHelper.CurrentScene, frame = Time.frameCount, split = SplitRunner.IsSplit });
             DevBridge.Register("load", args =>
@@ -349,9 +350,16 @@ namespace UltrakillSplitscreen
             });
             DevBridge.Register("heal", args =>
             {
-                // heal <player> <hp>: heals a player as blood would.
+                // heal <player> <hp> [silent]: heals a player as blood would. Without split-screen, "heal 1" heals the
+                // game's own player (for single-player comparisons).
+                bool silent = args.Length > 2 && args[2] == "silent";
+                if (SplitSession.Current == null && args[0] == "1" && MonoSingleton<NewMovement>.Instance != null)
+                {
+                    MonoSingleton<NewMovement>.Instance.GetHealth(int.Parse(args[1]), silent);
+                    return MonoSingleton<NewMovement>.Instance.hp;
+                }
                 PlayerRig rig = Rig(args[0]);
-                rig.Movement.GetHealth(int.Parse(args[1]), silent: false);
+                rig.Movement.GetHealth(int.Parse(args[1]), silent);
                 return rig.Movement.hp;
             });
             DevBridge.Register("spawnenemy", args =>

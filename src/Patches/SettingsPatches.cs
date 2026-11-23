@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using System.Reflection;
 using System.Reflection.Emit;
@@ -12,7 +13,8 @@ namespace UltrakillSplitscreen
     /// Reads of per-player settings return the current player's own value (when they've saved one; otherwise the
     /// game's value, which is the starting point for both players). The SPLITSCREEN tab's options come from the
     /// mod's own config (<see cref="SplitOptions"/>). One patch class per value type, because a patch's __result
-    /// must have the method's exact return type.
+    /// must have the method's exact return type. Values are read straight from the stored token (the game reads
+    /// some of these every frame or every hit, and Newtonsoft's Value&lt;T&gt; boxes a new object each time).
     /// </summary>
     [HarmonyPatch]
     internal static class SettingsReadFloatPatch
@@ -32,7 +34,7 @@ namespace UltrakillSplitscreen
             }
             if (SplitSettings.IsRouted(key) && SplitSettings.TryGet(key, out JToken value) && (value.Type == JTokenType.Float || value.Type == JTokenType.Integer))
             {
-                __result = value.Value<float>();
+                __result = Convert.ToSingle(((JValue)value).Value, CultureInfo.InvariantCulture);
                 return false;
             }
             return true;
@@ -52,7 +54,7 @@ namespace UltrakillSplitscreen
         {
             if (SplitSettings.IsRouted(key) && SplitSettings.TryGet(key, out JToken value) && value.Type == JTokenType.Boolean)
             {
-                __result = value.Value<bool>();
+                __result = (bool)((JValue)value).Value;
                 return false;
             }
             return true;
@@ -77,7 +79,7 @@ namespace UltrakillSplitscreen
             }
             if (SplitSettings.IsRouted(key) && SplitSettings.TryGet(key, out JToken value) && value.Type == JTokenType.Integer)
             {
-                __result = value.Value<int>();
+                __result = Convert.ToInt32(((JValue)value).Value, CultureInfo.InvariantCulture);
                 return false;
             }
             return true;

@@ -123,6 +123,7 @@ namespace UltrakillSplitscreen
             SplitTheatreSky.End();
             ParryFlashPatch.Shown.Clear();
             ViewIsolation.End();
+            ContextWarmUp.End();
             PlayerContext.End();
             SplitSettings.End();
             Owners.Clear();
@@ -330,6 +331,7 @@ namespace UltrakillSplitscreen
             SplitShaderGlobals.Begin(this);
             ContextPatcher.WrapPhysicsCallbacks();
             SplitEnemies.Begin(this, remap);
+            ContextWarmUp.Begin();
             SplitDeath.Begin(this);
             HintHud.Begin(this);
             SplitArenas.Begin(this);

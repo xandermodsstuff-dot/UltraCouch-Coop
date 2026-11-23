@@ -59,6 +59,24 @@ namespace UltrakillSplitscreen
         private static HarmonyMethod physicsPrefix;
         private static HarmonyMethod finalizer;
 
+        /// <summary>
+        /// The wrapper's own prefixes run after every other patch's prefix on the same method (but one: blood pickup,
+        /// <see cref="BloodPickupPatch"/>, which must decide last), and its finalizer before every other finalizer,
+        /// so it always sits innermost. Another patch that switches the player and switches back (the Sandbox spawn
+        /// menu acts for whoever opened it) then unwinds around it. With equal priorities both would unwind in the
+        /// order they switched, and the wrapper's restore, coming last, put back the other patch's player: player 2
+        /// stayed current after the spawn menu's frame once its type was wrapped ahead of time.
+        /// </summary>
+        private static void MakeHooks()
+        {
+            const int Innermost = Priority.Last + 1;
+            const int UnwindsFirst = Priority.First - 1;
+            prefix = prefix ?? new HarmonyMethod(typeof(ContextPatcher), nameof(Prefix)) { priority = Innermost };
+            iteratorPrefix = iteratorPrefix ?? new HarmonyMethod(typeof(ContextPatcher), nameof(IteratorPrefix)) { priority = Innermost };
+            physicsPrefix = physicsPrefix ?? new HarmonyMethod(typeof(ContextPatcher), nameof(PhysicsPrefix)) { priority = Innermost };
+            finalizer = finalizer ?? new HarmonyMethod(typeof(ContextPatcher), nameof(Finalizer)) { priority = UnwindsFirst };
+        }
+
         public static int MethodCount => PatchedMethods.Count;
 
         /// <summary>Every game type whose methods run as their owner (for the test bridge's audit).</summary>
@@ -121,14 +139,18 @@ namespace UltrakillSplitscreen
 
         public static void PatchTypes(IEnumerable<Type> types)
         {
-            prefix = prefix ?? new HarmonyMethod(typeof(ContextPatcher), nameof(Prefix));
-            iteratorPrefix = iteratorPrefix ?? new HarmonyMethod(typeof(ContextPatcher), nameof(IteratorPrefix));
-            physicsPrefix = physicsPrefix ?? new HarmonyMethod(typeof(ContextPatcher), nameof(PhysicsPrefix));
-            finalizer = finalizer ?? new HarmonyMethod(typeof(ContextPatcher), nameof(Finalizer));
+            PatchTypes(types, quiet: false);
+        }
+
+        /// <summary>Wraps these types (and their game base types); <paramref name="quiet"/> skips the log line.</summary>
+        public static void PatchTypes(IEnumerable<Type> types, bool quiet)
+        {
+            MakeHooks();
 
             Stopwatch watch = Stopwatch.StartNew();
             int before = PatchedMethods.Count;
             int typeCount = 0;
+            List<string> names = null;
             foreach (Type type in types)
             {
                 for (Type t = type; t != null && t.Assembly == GameAssembly && !t.IsGenericType; t = t.BaseType)
@@ -138,24 +160,47 @@ namespace UltrakillSplitscreen
                         break;
                     }
                     typeCount++;
+                    if (typeCount <= 4)
+                    {
+                        (names = names ?? new List<string>()).Add(t.Name);
+                    }
                     PatchType(t);
+                    if (PlayerContext.Active)
+                    {
+                        ContextWarmUp.WrappedOnDemand(t);
+                    }
                 }
             }
-            if (typeCount > 0)
+            if (typeCount > 0 && !quiet)
             {
-                Plugin.Log.LogInfo($"Context patcher: {typeCount} types, {PatchedMethods.Count - before} methods wrapped in {watch.ElapsedMilliseconds} ms (total {PatchedMethods.Count})");
+                string which = typeCount <= 4 ? " (" + string.Join(", ", names) + ")" : "";
+                Plugin.Log.LogInfo($"Context patcher: {typeCount} types{which}, {PatchedMethods.Count - before} methods wrapped in {watch.ElapsedMilliseconds} ms (total {PatchedMethods.Count})");
             }
         }
 
         private static void PatchType(Type type)
         {
+            foreach (KeyValuePair<MethodInfo, HarmonyMethod> wrap in Plan(type))
+            {
+                Wrap(wrap.Key, wrap.Value);
+            }
+        }
+
+        /// <summary>
+        /// The methods of one type (not its base types) that get wrapped, each with its prefix. Coroutines' owners
+        /// are registered here, so their MoveNext can be wrapped later (<see cref="ContextWarmUp"/>).
+        /// </summary>
+        public static List<KeyValuePair<MethodInfo, HarmonyMethod>> Plan(Type type)
+        {
+            MakeHooks();
+            List<KeyValuePair<MethodInfo, HarmonyMethod>> plan = new List<KeyValuePair<MethodInfo, HarmonyMethod>>();
             const BindingFlags flags = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly;
             foreach (MethodInfo method in type.GetMethods(flags))
             {
                 if (ShouldWrap(method))
                 {
                     bool physics = PhysicsMessages.Contains(method.Name) && method.GetParameters().Length == 1;
-                    Wrap(method, physics ? physicsPrefix : prefix);
+                    plan.Add(new KeyValuePair<MethodInfo, HarmonyMethod>(method, physics ? physicsPrefix : prefix));
                 }
             }
             // Coroutines run later from Unity's scheduler, outside the method that started them.
@@ -172,7 +217,29 @@ namespace UltrakillSplitscreen
                     continue;
                 }
                 IteratorThis[nested] = self;
-                Wrap(moveNext, iteratorPrefix);
+                plan.Add(new KeyValuePair<MethodInfo, HarmonyMethod>(moveNext, iteratorPrefix));
+            }
+            return plan;
+        }
+
+        /// <summary>Wraps one planned method ahead of time (<see cref="ContextWarmUp"/>).</summary>
+        public static void WrapPlanned(MethodInfo method, HarmonyMethod enter)
+        {
+            Wrap(method, enter);
+        }
+
+        /// <summary>A type whose planned methods have all been wrapped ahead of time counts as wrapped.</summary>
+        public static void MarkWrapped(Type type)
+        {
+            PatchedTypes.Add(type);
+        }
+
+        /// <summary>The game types a type's wrapping also covers: itself and its game base classes.</summary>
+        public static IEnumerable<Type> WithGameBases(Type type)
+        {
+            for (Type t = type; t != null && t.Assembly == GameAssembly && !t.IsGenericType; t = t.BaseType)
+            {
+                yield return t;
             }
         }
 
@@ -371,9 +438,7 @@ namespace UltrakillSplitscreen
                 return;
             }
             physicsWrapped = true;
-            prefix = prefix ?? new HarmonyMethod(typeof(ContextPatcher), nameof(Prefix));
-            physicsPrefix = physicsPrefix ?? new HarmonyMethod(typeof(ContextPatcher), nameof(PhysicsPrefix));
-            finalizer = finalizer ?? new HarmonyMethod(typeof(ContextPatcher), nameof(Finalizer));
+            MakeHooks();
             Stopwatch watch = Stopwatch.StartNew();
             int before = PatchedMethods.Count;
             const BindingFlags flags = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly;

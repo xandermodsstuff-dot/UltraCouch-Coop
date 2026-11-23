@@ -4,7 +4,8 @@
     python tools/perf_levels.py "Level 7-1" --split  # one level, split only
 
 Lifts the frame cap and vsync for the run (not saved), loads each level, lets it settle, then times 6 s with both
-players standing at the start (--enemies N spawns a fight first). Prints one line per level and mode, and the slowest steps and cameras.
+players standing at the start (--enemies N spawns a fight first, split only: tools/perf_combat.py times the same
+fight split and single). Prints one line per level and mode, and the slowest steps and cameras.
 """
 import argparse
 import json
@@ -68,9 +69,10 @@ def main():
                 time.sleep(4)
                 # The game puts its frame cap back on every level load.
                 s("perf uncap")
-                for i in range(args.enemies):
+                # spawnenemy needs split-screen; for a fight timed both ways use perf_combat.py.
+                for i in range(args.enemies if split else 0):
                     s(f"spawnenemy {1 + i % 2} {6 + i % 4} {ENEMIES[i % len(ENEMIES)]}")
-                if args.enemies:
+                if args.enemies and split:
                     time.sleep(2)
                 r = measure(args.seconds)
                 results.append({"level": level, "split": split, **r})

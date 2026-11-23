@@ -80,6 +80,52 @@ namespace UltrakillSplitscreen
             }
         }
 
+        /// <summary>
+        /// The game's two messages that name a key in their own text rather than through a level message: the shop's
+        /// "cycle through equipped variations with 'E'" (a key name looked up by the message box) and the level
+        /// stats tip "Hold TAB to see current stats" (TAB written into the text). Each player gets their own key or
+        /// button. Returns the text the message box itself should show (the current player's), or null to leave
+        /// the message as it is.
+        /// </summary>
+        public static string PrepareFixedKeys(string message, string input, string message2)
+        {
+            const string StatsKey = "<color=orange>TAB</color>";
+            bool variation = input == "ChangeVariation";
+            bool stats = string.IsNullOrEmpty(input) && message != null && message.StartsWith("Hold " + StatsKey, StringComparison.Ordinal);
+            if (!PlayerContext.Active || !(variation || stats))
+            {
+                return null;
+            }
+            string[] versions = new string[2];
+            for (int slot = 0; slot < 2; slot++)
+            {
+                int previous = PlayerContext.Enter(slot);
+                try
+                {
+                    PlayerInput source = MonoSingleton<InputManager>.Instance?.InputSource;
+                    InputAction action = variation ? source?.NextVariation?.Action : source?.Stats?.Action;
+                    if (action == null)
+                    {
+                        return null;
+                    }
+                    string key = MonoSingleton<InputManager>.Instance.GetBindingString(action.id);
+                    key = string.IsNullOrEmpty(key) ? "NO BINDING" : key;
+                    string text = variation ? message + key + message2 : message.Replace(StatsKey, "<color=orange>" + key + "</color>");
+                    versions[slot] = text.Replace('$', '\n');
+                }
+                finally
+                {
+                    PlayerContext.Exit(previous);
+                }
+            }
+            if (versions[0] != versions[1])
+            {
+                prepared = versions;
+                preparedFor = versions[PlayerContext.Current];
+            }
+            return versions[PlayerContext.Current];
+        }
+
         private static string Binding(InputActionReference action)
         {
             string text = action != null && action.action != null ? MonoSingleton<InputManager>.Instance.GetBindingString(action.action.id) : null;

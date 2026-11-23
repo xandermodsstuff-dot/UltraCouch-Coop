@@ -118,7 +118,8 @@ namespace UltrakillSplitscreen
             {
                 return;
             }
-            ContextPatcher.PatchTypesUnder(spawned);
+            // Only the enemies' own trees act for a player; the rest of a spawned room copy stays the level's.
+            ContextPatcher.PatchTypesUnder(found.Select(e => e.gameObject).ToArray());
             foreach (EnemyIdentifier eid in found)
             {
                 // Its Awake ran inside Instantiate as the spawning player; what it remembered there is re-pointed.

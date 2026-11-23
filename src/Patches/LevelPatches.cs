@@ -165,8 +165,8 @@ namespace UltrakillSplitscreen
     }
 
     /// <summary>
-    /// Level objects that switch themselves on and off by their distance to "the" player (far-away props, gore,
-    /// lights by doors) measure from the nearest player instead, so they stay on while either player is near.
+    /// Level objects that switch themselves on and off by their distance to "the" player (far-away props, lights by
+    /// doors) measure from the nearest player instead, so they stay on while either player is near.
     /// </summary>
     [HarmonyPatch]
     internal static class NearestPlayerPatch
@@ -174,7 +174,6 @@ namespace UltrakillSplitscreen
         private static IEnumerable<MethodBase> TargetMethods()
         {
             yield return AccessTools.Method(typeof(DisableAtDistance), "Update");
-            yield return AccessTools.Method(typeof(GoreZone), "Update");
             yield return AccessTools.Method(typeof(DoorLightsHider), "SlowUpdate");
             // A checkpoint taken re-arms itself once "the player" walks far enough away: once both have.
             yield return AccessTools.Method(typeof(CheckPoint), "Update");
@@ -198,6 +197,92 @@ namespace UltrakillSplitscreen
         {
             PlayerContext.Exit(__state);
             return __exception;
+        }
+    }
+
+    /// <summary>
+    /// A gore zone hides its blood and gibs while "the" camera is farther than its render distance from it and from
+    /// its extra check points. With two players it stays shown while either player is near any of them (measuring
+    /// from the nearest player to the zone itself missed a player standing at one of its check points).
+    /// </summary>
+    [HarmonyPatch(typeof(GoreZone), "Update")]
+    internal static class GoreZoneRangePatch
+    {
+        private static bool Prefix(GoreZone __instance)
+        {
+            SplitSession session = SplitSession.Current;
+            if (!PlayerContext.Active || session == null)
+            {
+                return true;
+            }
+            float range = __instance.goreRenderDistance;
+            if (range == 0f)
+            {
+                return false;
+            }
+            bool near = false;
+            foreach (PlayerRig rig in session.Rigs)
+            {
+                if (rig?.MainCamera == null)
+                {
+                    continue;
+                }
+                Vector3 eye = rig.MainCamera.transform.position;
+                if (Near(eye, __instance.transform.position, range))
+                {
+                    near = true;
+                    break;
+                }
+                Transform[] checkers = __instance.extraGoreRenderDistanceCheckers;
+                for (int i = 0; checkers != null && i < checkers.Length && !near; i++)
+                {
+                    near = checkers[i] != null && Near(eye, checkers[i].position, range);
+                }
+                if (near)
+                {
+                    break;
+                }
+            }
+            if (near == __instance.goreUnrendered)
+            {
+                __instance.goreUnrendered = !near;
+                __instance.goreZone.gameObject.SetActive(near);
+                __instance.gibZone.gameObject.SetActive(near);
+            }
+            return false;
+        }
+
+        private static bool Near(Vector3 a, Vector3 b, float range)
+        {
+            return (a - b).sqrMagnitude <= range * range;
+        }
+    }
+
+    /// <summary>
+    /// The SIMPLIFY ENEMIES option outlines enemies farther than a set distance from "the" player, whom each enemy
+    /// remembers when it starts: with two players that was whichever one it started with. It measures from the
+    /// nearest player now. Outside split-screen a remembered player that's gone (player 2) is replaced by the game's.
+    /// </summary>
+    [HarmonyPatch(typeof(EnemySimplifier), nameof(EnemySimplifier.SetOutline))]
+    internal static class EnemySimplifierPlayerPatch
+    {
+        private static readonly AccessTools.FieldRef<EnemySimplifier, GameObject> Player = AccessTools.FieldRefAccess<EnemySimplifier, GameObject>("player");
+
+        private static void Prefix(EnemySimplifier __instance)
+        {
+            SplitSession session = SplitSession.Current;
+            if (PlayerContext.Active && session != null)
+            {
+                NewMovement nearest = session.Rigs[session.NearestSlot(__instance.transform.position)].Movement;
+                if (nearest != null)
+                {
+                    Player(__instance) = nearest.gameObject;
+                }
+            }
+            else if (Player(__instance) == null && MonoSingleton<NewMovement>.Instance != null)
+            {
+                Player(__instance) = MonoSingleton<NewMovement>.Instance.gameObject;
+            }
         }
     }
 

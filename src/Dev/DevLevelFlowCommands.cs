@@ -241,8 +241,23 @@ namespace UltrakillSplitscreen
             DevBridge.Register("mirror", args => SplitSession.Current?.HudMirror?.Describe() ?? throw new InvalidOperationException("no shared HUD copies"));
             DevBridge.Register("hudmessage", args =>
             {
-                // hudmessage <text>: a level/tutorial message, as a level script sends one.
-                MonoSingleton<HudMessageReceiver>.Instance.SendHudMessage(string.Join(" ", args));
+                // hudmessage <text> | hudmessage tip stats|variation: a level/tutorial message, as a level script sends
+                // one; or one of the game's two tips that name a key in their text (the level stats tip, the shop's
+                // variation tip), sent as the game sends them.
+                HudMessageReceiver receiver = MonoSingleton<HudMessageReceiver>.Instance;
+                if (args.Length == 2 && args[0] == "tip")
+                {
+                    if (args[1] == "variation")
+                    {
+                        receiver.SendHudMessage("Cycle through <color=orange>EQUIPPED</color> variations with '<color=orange>", "ChangeVariation", "</color>'.");
+                    }
+                    else
+                    {
+                        receiver.SendHudMessage("Hold <color=orange>TAB</color> to see current stats when <color=orange>REPLAYING</color> a level.\n<color=orange>DOUBLE TAP</color> to keep open.");
+                    }
+                    return "sent";
+                }
+                receiver.SendHudMessage(string.Join(" ", args));
                 return "sent";
             });
             DevBridge.Register("keymessage", args =>

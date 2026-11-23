@@ -74,7 +74,8 @@ def half_difference(path, layout, box=(0.35, 0.05, 0.65, 0.55)):
 
 
 def change(path_a, path_b, layout, slot):
-    """How much one player's half changed between two pictures (0-255), around the middle of the half."""
+    """How much one player's half changed between two pictures (0-255), around the middle of the half (from a fifth of
+    the way down: the partner standing beside them can reach into the top of their view, and their body animates)."""
     a = Image.open(path_a).convert("RGB")
     b = Image.open(path_b).convert("RGB")
     w, h = a.size
@@ -83,7 +84,7 @@ def change(path_a, path_b, layout, slot):
     else:
         x0, y0, x1, y1 = slot * w // 2, 0, (slot + 1) * w // 2, h
     hw, hh = x1 - x0, y1 - y0
-    box = (x0 + int(hw * 0.40), y0 + int(hh * 0.02), x0 + int(hw * 0.60), y0 + int(hh * 0.6))
+    box = (x0 + int(hw * 0.40), y0 + int(hh * 0.2), x0 + int(hw * 0.60), y0 + int(hh * 0.6))
     diff = ImageChops.difference(a.crop(box).resize((96, 64)), b.crop(box).resize((96, 64)))
     return sum(ImageStat.Stat(diff).mean) / 3
 
