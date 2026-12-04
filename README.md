@@ -391,6 +391,7 @@ to only build.
 
 ## Credits
 
+- **Logo art** by **dezalea** ([YouTube](https://www.youtube.com/@Dezaleaaa)).
 - **[ULTRAKILL](https://store.steampowered.com/app/1229490/ULTRAKILL/)** by Arsenal Mechanics, published by New
   Blood Interactive. Buy it, it's incredible.
 - [BepInEx](https://github.com/BepInEx/BepInEx) and [Harmony](https://github.com/pardeike/Harmony), which make
