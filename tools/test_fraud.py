@@ -20,9 +20,9 @@ import tempfile
 
 from PIL import Image, ImageChops, ImageStat
 
-from splittest import check, ok, report, track_leaks, wait
+from splittest import PROFILE, check, ok, report, track_leaks, wait
 
-LOG = os.path.join(os.environ["APPDATA"], r"r2modmanPlus-local\ULTRAKILL\profiles\Splitscreen\BepInEx\LogOutput.log")
+LOG = os.path.join(PROFILE, r"BepInEx\LogOutput.log")
 OUT = os.path.join(tempfile.gettempdir(), "splitscreen_fraud")
 
 

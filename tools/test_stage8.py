@@ -13,7 +13,7 @@ import ast
 import os
 import sys
 
-from splittest import check, ok, report, track_leaks, wait
+from splittest import PROFILE, check, ok, report, track_leaks, wait
 
 ARENA_1_1 = "6 - Waterfall Arena/6 Stuff(Clone)/Enemies/EnemyTrigger"
 WAY_IN_1_1 = "LargeDoor (4)"
@@ -22,7 +22,7 @@ SIM_ARENA_0_2 = "8 - Sim Arena/8 Contents(Clone)/Trigger"
 SIM_DOOR_0_2 = "Door (Large) With Controllers (5)/Door (Large)"
 PIT_1_1 = "13 - End Room/13 Stuff(Clone)/FinalRoom/Pit/Cube (1)"
 START = (0.0, 0.5, 253.0)
-LOG = os.path.join(os.environ["APPDATA"], r"r2modmanPlus-local\ULTRAKILL\profiles\Splitscreen\BepInEx\LogOutput.log")
+LOG = os.path.join(PROFILE, r"BepInEx\LogOutput.log")
 
 
 def load(level):

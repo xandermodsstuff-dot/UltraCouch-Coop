@@ -10,9 +10,9 @@ each level itself (about 15 s a level). Levels can be given on the command line:
 import os
 import sys
 
-from splittest import check, ok, report, wait
+from splittest import PROFILE, check, ok, report, wait
 
-LOG = os.path.join(os.environ["APPDATA"], r"r2modmanPlus-local\ULTRAKILL\profiles\Splitscreen\BepInEx\LogOutput.log")
+LOG = os.path.join(PROFILE, r"BepInEx\LogOutput.log")
 LEVELS = ["Level 0-E", "Level 1-E", "Level 0-1", "Level 0-2", "Level 0-3", "Level 0-4", "Level 0-5", "Level 0-S",
           "Level 1-1", "Level 1-2", "Level 1-3", "Level 1-4", "Level 1-S",
           "Level 2-1", "Level 2-2", "Level 2-3", "Level 2-4",

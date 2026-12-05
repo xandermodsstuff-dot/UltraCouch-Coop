@@ -14,14 +14,14 @@ import time
 
 from PIL import Image
 
-from splittest import check, ok, report, track_leaks, wait
+from splittest import PROFILE, check, ok, report, track_leaks, wait
 
 SHOP = "FirstRoom/Room/Shop"
 PANEL = SHOP + "/Canvas/Background/Main Panel"
 BUTTON = PANEL + "/Main Menu/Buttons/Splitscreen V1 ColorButton"
 PAGE = PANEL + "/Splitscreen V1 Color"
 WINDOW = PAGE + "/Main Window/Window"
-CONFIG = os.path.join(os.environ["APPDATA"], r"r2modmanPlus-local\ULTRAKILL\profiles\Splitscreen\BepInEx\config\UltrakillSplitscreen")
+CONFIG = os.path.join(PROFILE, r"BepInEx\config\UltrakillSplitscreen")
 
 
 def load(level):

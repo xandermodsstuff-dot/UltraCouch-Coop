@@ -10,9 +10,9 @@ game; with the test bridge on those are kept in memory (DevSandbox), so the user
 import os
 import sys
 
-from splittest import check, ok, report, track_leaks, wait
+from splittest import PROFILE, check, ok, report, track_leaks, wait
 
-LOG = os.path.join(os.environ["APPDATA"], r"r2modmanPlus-local\ULTRAKILL\profiles\Splitscreen\BepInEx\LogOutput.log")
+LOG = os.path.join(PROFILE, r"BepInEx\LogOutput.log")
 
 # Level -> pickups (the room copies a checkpoint keeps 10 km away are the ones without "(Clone)"; these are the live ones).
 PICKUPS = {

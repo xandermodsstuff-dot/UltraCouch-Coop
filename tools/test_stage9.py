@@ -10,9 +10,9 @@ replaying a level); without that they're skipped.
 import os
 import sys
 
-from splittest import check, ok, report, track_leaks, wait
+from splittest import PROFILE, check, ok, report, track_leaks, wait
 
-LOG = os.path.join(os.environ["APPDATA"], r"r2modmanPlus-local\ULTRAKILL\profiles\Splitscreen\BepInEx\LogOutput.log")
+LOG = os.path.join(PROFILE, r"BepInEx\LogOutput.log")
 SHOP = "FirstRoom/Room/Shop"
 WEAPONS_BUTTON = SHOP + "/Canvas/Background/Main Panel/Main Menu/Buttons/WeaponsButton"
 WEAPONS_PAGE = SHOP + "/Canvas/Background/Main Panel/Weapons"

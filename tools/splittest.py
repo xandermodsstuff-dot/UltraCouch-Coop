@@ -1,8 +1,14 @@
 """Shared helpers for the stage test scripts (they drive the game through the test bridge)."""
 import ast
+import os
 import time
 
 from bridge import send
+
+# The r2modman profile the game runs from: tests read its log and the mod's config files there. Set
+# SPLITSCREEN_PROFILE to point them at another one (a clean profile with a release zip, for example).
+PROFILE = os.environ.get("SPLITSCREEN_PROFILE") or os.path.join(
+    os.environ["APPDATA"], r"r2modmanPlus-local\ULTRAKILL\profiles\Splitscreen")
 
 results = []
 _leaks0 = None

@@ -13,9 +13,9 @@ loads Level 1-2 itself.
 import os
 import sys
 
-from splittest import check, ok, report, track_leaks, wait
+from splittest import PROFILE, check, ok, report, track_leaks, wait
 
-LOG = os.path.join(os.environ["APPDATA"], r"r2modmanPlus-local\ULTRAKILL\profiles\Splitscreen\BepInEx\LogOutput.log")
+LOG = os.path.join(PROFILE, r"BepInEx\LogOutput.log")
 FIRE_TRIGGER = "4 - Fire Hallway/4 Nonstuff/Cube"  # 1-2: turns "1 - First Room" off
 TEST_TRIGGER = "Splitscreen test room trigger"
 

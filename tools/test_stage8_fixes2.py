@@ -11,9 +11,9 @@ save is kept in memory (DevSandbox), so the user's files aren't touched.
 import os
 import sys
 
-from splittest import check, ok, players, report, track_leaks, wait
+from splittest import PROFILE, check, ok, players, report, track_leaks, wait
 
-LOG = os.path.join(os.environ["APPDATA"], r"r2modmanPlus-local\ULTRAKILL\profiles\Splitscreen\BepInEx\LogOutput.log")
+LOG = os.path.join(PROFILE, r"BepInEx\LogOutput.log")
 GUN_ROOM = ["3 - Gun Room/TitleActivator", "3 - Gun Room/TitleActivator/Cube"]
 
 

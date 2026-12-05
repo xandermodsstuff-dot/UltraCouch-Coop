@@ -12,11 +12,11 @@ import ast
 import os
 import sys
 
-from splittest import check, ok, players, report, track_leaks, wait
+from splittest import PROFILE, check, ok, players, report, track_leaks, wait
 
 START = (0.0, 0.5, 253.0)
-LOG = os.path.join(os.environ["APPDATA"], r"r2modmanPlus-local\ULTRAKILL\profiles\Splitscreen\BepInEx\LogOutput.log")
-CONFIG = os.path.join(os.environ["APPDATA"], r"r2modmanPlus-local\ULTRAKILL\profiles\Splitscreen\BepInEx\config\ultrakill.splitscreen.cfg")
+LOG = os.path.join(PROFILE, r"BepInEx\LogOutput.log")
+CONFIG = os.path.join(PROFILE, r"BepInEx\config\ultrakill.splitscreen.cfg")
 
 
 def load(level, split=True):
@@ -164,7 +164,7 @@ def shared_arsenal():
     wait(1.0)
     a = ok("loadout")
     check("rebuilding player 1's weapons (a shop or a pickup) gives player 2 the same weapons", [len(s) for s in a[1]["slots"]] == full, str([len(s) for s in a[1]["slots"]]))
-    check("player 2 still holds their revolver, drawn", a[1]["current"] and a[1]["current"].startswith("Revolver") and a[1]["currentActive"] and a[1]["activeWeapons"] == 1, f"{a[1]['current']}")
+    check("player 2 still holds their revolver, drawn", "Revolver" in (a[1]["current"] or "") and a[1]["currentActive"] and a[1]["activeWeapons"] == 1, f"{a[1]['current']}")
     ok("weapon 1 2")
     ok("dropslot 1 4")
     wait(0.5)

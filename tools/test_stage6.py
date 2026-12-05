@@ -8,7 +8,7 @@ itself, more than once (players can't come back from death until stage 7, so it 
 import os
 import sys
 
-from splittest import check, get, ok, players, report, track_leaks, wait
+from splittest import PROFILE, check, get, ok, players, report, track_leaks, wait
 
 # Spots in 1-1's first room: the players' start, and a spot 8 m further in.
 START = (0.0, 0.5, 253.0)
@@ -282,7 +282,7 @@ def cheats():
         wait(0.5)
 
 
-LOG = os.path.expandvars(r"%APPDATA%\r2modmanPlus-local\ULTRAKILL\profiles\Splitscreen\BepInEx\LogOutput.log")
+LOG = os.path.join(PROFILE, r"BepInEx\LogOutput.log")
 
 # Enemy types that attack within a few seconds of spawning in 1-1's first room (bosses with intros left out).
 SWEEP = ["Filth", "Stray", "Schism", "Soldier", "Drone", "Streetcleaner", "Swordsmachine", "Mindflayer", "MaliciousFace",
