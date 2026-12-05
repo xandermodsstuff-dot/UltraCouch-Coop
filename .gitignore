@@ -8,3 +8,6 @@ CLAUDE.md
 PLAN.md
 PROGRESS.md
 .claude/
+
+# Release builds (tools/package.py).
+dist/

@@ -1,0 +1,9 @@
+{
+  "name": "UltraCouch_Coop",
+  "version_number": "0.1.0",
+  "website_url": "https://github.com/xandermodsstuff-dot/UltraCouch-Coop",
+  "description": "Two-player local split-screen co-op: one PC, keyboard and mouse plus a controller, two V1s with their own view, HUD, weapons and settings. The whole campaign, the Cyber Grind and the Sandbox.",
+  "dependencies": [
+    "BepInEx-BepInExPack-5.4.2305"
+  ]
+}

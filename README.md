@@ -6,9 +6,9 @@
 
 A FULL SPLITSCREEN MOD FOR ULTRAKILL
 
-[![ULTRAKILL](https://img.shields.io/badge/ULTRAKILL-Steam-b00000?style=for-the-badge&labelColor=1a1a1a)](https://store.steampowered.com/app/1229490/ULTRAKILL/) [![BepInEx](https://img.shields.io/badge/BepInEx-5.4-e8e8e8?style=for-the-badge&labelColor=1a1a1a)](https://github.com/BepInEx/BepInEx) [![Players](https://img.shields.io/badge/players-2_local-f0b400?style=for-the-badge&labelColor=1a1a1a)](#how-to-play) [![Status](https://img.shields.io/badge/status-beta-3a7bd5?style=for-the-badge&labelColor=1a1a1a)](#known-limitations)
+[![ULTRAKILL](https://img.shields.io/badge/ULTRAKILL-Steam-b00000?style=for-the-badge&labelColor=1a1a1a)](https://store.steampowered.com/app/1229490/ULTRAKILL/) [![BepInEx](https://img.shields.io/badge/BepInEx-5.4-e8e8e8?style=for-the-badge&labelColor=1a1a1a)](https://github.com/BepInEx/BepInEx) [![Players](https://img.shields.io/badge/players-2_local-f0b400?style=for-the-badge&labelColor=1a1a1a)](#how-to-play) [![Status](https://img.shields.io/badge/status-beta-3a7bd5?style=for-the-badge&labelColor=1a1a1a)](#known-limitations) [![Release](https://img.shields.io/github/v/release/xandermodsstuff-dot/UltraCouch-Coop?style=for-the-badge&labelColor=1a1a1a&color=6a3fb5&label=release)](https://github.com/xandermodsstuff-dot/UltraCouch-Coop/releases/latest)
 
-**[Features](#features)** · **[Install](#installation)** · **[How to play](#how-to-play)** · **[Settings](#settings)** · **[FAQ](#faq)**
+**[⬇ Download](https://github.com/xandermodsstuff-dot/UltraCouch-Coop/releases/latest)** · **[Features](#features)** · **[Install](#installation)** · **[How to play](#how-to-play)** · **[Settings](#settings)** · **[FAQ](#faq)**
 
 <br>
 
@@ -129,19 +129,34 @@ exactly as it was.
 
 ## Installation
 
-> [!NOTE]
-> There is no public release yet. When there is, the download will be on this repository's **Releases** page.
+**[⬇ Download the latest release](https://github.com/xandermodsstuff-dot/UltraCouch-Coop/releases/latest)**: under
+**Assets**, get `UltraCouch_Coop-<version>.zip`.
 
 **With r2modman (recommended)**
 
-1. Install [r2modman](https://thunderstore.io/package/ebkr/r2modman/), choose **ULTRAKILL** and create a new profile.
+1. Install [r2modman](https://thunderstore.io/package/ebkr/r2modman/), choose **ULTRAKILL** and create a new profile
+   (or use one you already have).
 2. In the profile, search the online mods for **BepInExPack** and install it.
-3. Click **Settings**, then **Browse profile folder**. Open `BepInEx`, then `plugins`, and make a folder called
-   `UltrakillSplitscreen`.
-4. Put `UltrakillSplitscreen.dll` from the release into that folder.
-5. Click **Start modded**. Once the game is at the main menu, the mod is ready.
+3. Click **Settings**, then **Import local mod**, and choose the `UltraCouch_Coop-<version>.zip` you downloaded. Don't
+   unzip it first. If r2modman asks for any details, keep what it fills in and confirm.
+4. Click **Start modded**. Once the game is at the main menu, the mod is ready.
+
+<details>
+<summary><b>Or put the DLL in by hand</b></summary>
+<br>
+
+1. Do steps 1 and 2 above.
+2. In r2modman, click **Settings**, then **Browse profile folder**. Open `BepInEx`, then `plugins`, and make a folder
+   called `UltrakillSplitscreen`.
+3. Put `UltrakillSplitscreen.dll` (also on the release page, under **Assets**) into that folder.
+4. Click **Start modded**.
+
+</details>
 
 **Checking it loaded:** open the game's **Options**. You should see a **SPLITSCREEN** tab under **GENERAL**.
+
+**Updating:** remove the old version in r2modman first, then import the new zip the same way. Your split-screen
+settings are kept.
 
 <br>
 
