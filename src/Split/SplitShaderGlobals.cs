@@ -8,7 +8,7 @@ namespace UltrakillSplitscreen
 {
     /// <summary>
     /// Some screen effects are global shader values that the final screen pass reads: the red hurt flash, the
-    /// power-up vignette, the underwater tint and the death fade (PLAN.md 3.2), and the global UNDERWATER switch
+    /// power-up vignette, the underwater tint and the death fade, and the global UNDERWATER switch
     /// (the underwater look of the world and the screen). Set globally, player 2 getting hurt would flash both
     /// halves, and one player diving put both views underwater. In split-screen those values are kept per player
     /// when that player's code sets them, and each player's values are applied just before their own cameras draw.

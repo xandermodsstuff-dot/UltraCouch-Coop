@@ -355,8 +355,9 @@ idea: **"whose turn is it?"**
   something spawned (a rocket, a coin, an enemy shot) acts for whoever was current when it spawned; a trigger acts for
   the player who touched it.
 
-All of it is done with in-memory [Harmony](https://github.com/pardeike/Harmony) patches. [`PLAN.md`](PLAN.md) lists
-every one-player assumption in the game and how each one is handled.
+All of it is done with in-memory [Harmony](https://github.com/pardeike/Harmony) patches. Places where the game
+still assumes one player (the sound listener, checkpoints, doors, rooms, portals, menus...) each get their own
+targeted patch, grouped by area in `src/Patches`.
 
 </details>
 
@@ -396,6 +397,18 @@ to only build.
 - [BepInEx](https://github.com/BepInEx/BepInEx) and [Harmony](https://github.com/pardeike/Harmony), which make
   mods like this possible.
 - Built with the help of [Claude Code](https://claude.com/claude-code) (Anthropic).
+
+<br>
+
+## License
+
+The mod's source code is released under the [MIT License](LICENSE): you're free to use, change and share it, as long
+as the license and copyright notice come along.
+
+The MIT License covers the code only:
+- **The logo** (`docs/images/logo.png` and `docs/images/social-preview.png`) is by dezalea. All rights stay with her;
+  ask her before reusing it.
+- **The screenshots** show ULTRAKILL, whose content belongs to its owners.
 
 <sub>ULTRACOUCH CO-OP is an unofficial fan-made mod. It is not affiliated with or endorsed by Arsenal Mechanics or New
 Blood Interactive. ULTRAKILL and its characters belong to their owners. No game files are included in this

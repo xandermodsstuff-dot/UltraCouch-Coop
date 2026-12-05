@@ -9,7 +9,7 @@ using UnityEngine.InputSystem;
 namespace UltrakillSplitscreen
 {
     /// <summary>
-    /// Per-player settings (PLAN.md 3.7, 3.8). In split-screen, the game's reads and writes of these settings go to
+    /// Per-player settings. In split-screen, the game's reads and writes of these settings go to
     /// the current player's own file (BepInEx\config\UltrakillSplitscreen\player&lt;n&gt;.json) instead of the game's
     /// prefs. A setting never saved for a player falls back to the game's value, so both start as copies of the
     /// user's own settings. Outside split-screen nothing changes.

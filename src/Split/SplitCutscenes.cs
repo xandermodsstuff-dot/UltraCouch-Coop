@@ -3,7 +3,7 @@ using UnityEngine;
 namespace UltrakillSplitscreen
 {
     /// <summary>
-    /// Cutscenes (PLAN.md 3.2, 3.11). While a camera that isn't a player's draws to the screen (a cutscene camera),
+    /// Cutscenes. While a camera that isn't a player's draws to the screen (a cutscene camera),
     /// the screen shows one full-screen view (player 1's, under the cutscene, as in the normal game) and goes back
     /// to split when it stops. Level scripts that freeze, hide or deactivate "the player" for a cutscene do the same
     /// to both players (they only ever reached player 1).

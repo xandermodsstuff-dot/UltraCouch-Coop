@@ -5,7 +5,7 @@ using UnityEngine;
 namespace UltrakillSplitscreen
 {
     /// <summary>
-    /// The level end (PLAN.md 3.11). The first player to reach the final pit finishes the level for both:
+    /// The level end. The first player to reach the final pit finishes the level for both:
     /// <list type="bullet">
     /// <item>The game's own end runs for player 1, whose HUD holds the results screen: if player 2 got there first,
     /// player 1 joins them in the pit (getting up first if they were down).</item>

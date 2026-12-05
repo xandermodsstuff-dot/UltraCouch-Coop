@@ -6,7 +6,7 @@ using UnityEngine.Events;
 namespace UltrakillSplitscreen
 {
     /// <summary>
-    /// Combat rooms with two players (PLAN.md 3.11): a room that locks its doors until its enemies are dead only
+    /// Combat rooms with two players: a room that locks its doors until its enemies are dead only
     /// starts once every living player has walked into it.
     /// <list type="bullet">
     /// <item>A "fight trigger" is a trigger box with an arena on it (<see cref="ActivateArena"/>) or an event trigger

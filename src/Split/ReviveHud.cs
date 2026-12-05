@@ -5,7 +5,7 @@ using UnityEngine.UI;
 namespace UltrakillSplitscreen
 {
     /// <summary>
-    /// The revive meter (PLAN.md 3.10), on both halves while a player is down: "DOWN" and "WAITING FOR PLAYER 1" on
+    /// The revive meter, on both halves while a player is down: "DOWN" and "WAITING FOR PLAYER 1" on
     /// the downed player's half, "REVIVE PLAYER 2: 120 / 200" with "GET BLOOD" and the seconds left on the living
     /// player's, and a blood bar with a time bar under it on both. Once the time is up, both halves say the downed
     /// player comes back at the next checkpoint. Built on each player's own overlay (<see cref="PlayerOverlay"/>),

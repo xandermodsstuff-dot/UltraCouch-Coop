@@ -11,7 +11,7 @@ using UnityEngine.InputSystem.Utilities;
 namespace UltrakillSplitscreen
 {
     /// <summary>
-    /// The pause menu in split-screen (PLAN.md 3.12). Either player's pause button pauses both players. The menu
+    /// The pause menu in split-screen. Either player's pause button pauses both players. The menu
     /// then belongs to whoever pressed it:
     /// - only their device moves through it (the menus' own controls are limited to that device);
     /// - only their pause button closes it;

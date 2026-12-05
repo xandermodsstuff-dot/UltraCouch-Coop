@@ -1,4 +1,4 @@
-"""Runs every test in the order CLAUDE.md gives: a fresh Level 1-1 before each test that doesn't load its own level,
+"""Runs every test in this order: a fresh Level 1-1 before each test that doesn't load its own level,
 test_stage8_fixes3.py last (its in-memory save changes later tests), then optionally every campaign level.
 
     python tools/run_all.py            # stage tests

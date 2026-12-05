@@ -287,7 +287,7 @@ namespace UltrakillSplitscreen
         }
     }
 
-    /// <summary>Co-op runs save everything the game saves at the level end except the level's time (PLAN.md 3.14).</summary>
+    /// <summary>Co-op runs save everything the game saves at the level end except the level's time.</summary>
     [HarmonyPatch(typeof(GameProgressSaver), nameof(GameProgressSaver.SaveRank))]
     internal static class SaveRankPatch
     {

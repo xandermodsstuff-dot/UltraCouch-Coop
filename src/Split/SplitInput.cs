@@ -9,7 +9,7 @@ using UnityEngine.InputSystem.Utilities;
 namespace UltrakillSplitscreen
 {
     /// <summary>
-    /// The input split (PLAN.md 3.3). Each player's input manager has its own copy of the controls; Unity's
+    /// The input split. Each player's input manager has its own copy of the controls; Unity's
     /// per-asset device list makes the keyboard player's copy hear only keyboards and mice, and the controller
     /// player's only their gamepad. So a key press can't reach the controller player and a stick can't reach the
     /// keyboard player. Which player has which is the "keyboard and mouse" option (player 1 by default). The
@@ -239,7 +239,7 @@ namespace UltrakillSplitscreen
             return session != null ? Pad : Gamepad.current;
         }
 
-        /// <summary>True if either player pressed their pause button this frame (PLAN.md 3.12: either player can pause).</summary>
+        /// <summary>True if either player pressed their pause button this frame (either player can pause).</summary>
         public static bool PausePressed(InputActionState pause)
         {
             if (session == null)

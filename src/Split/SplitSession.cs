@@ -172,7 +172,7 @@ namespace UltrakillSplitscreen
             p1.Tracker = MonoSingleton<PlayerTracker>.Instance;
             p1.Renderer = MonoSingleton<PostProcessV2_Handler>.Instance;
 
-            // One pair of ears (PLAN.md 3.13), and Camera.main stays player 1's.
+            // One pair of ears, and Camera.main stays player 1's.
             foreach (AudioListener listener in p2Root.GetComponentsInChildren<AudioListener>(true))
             {
                 listener.enabled = false;
@@ -187,7 +187,7 @@ namespace UltrakillSplitscreen
             p2.Renderer = this.AddHelper<PostProcessV2_Handler>(holder, "Player 2 Renderer");
             CopyRendererSettings(p1.Renderer, p2.Renderer, p2);
 
-            // Assists: player 2's own copy reads player 2's assist settings (PLAN.md 3.8). The world-wide ones are
+            // Assists: player 2's own copy reads player 2's assist settings. The world-wide ones are
             // copied over from player 1's every frame (SharedAssistFields).
             p1.Assists = MonoSingleton<AssistController>.Instance;
             if (p1.Assists != null)
@@ -215,7 +215,7 @@ namespace UltrakillSplitscreen
             }
 
             // Player 2's flat HUD pieces (crosshair, hurt flash...) and every player 2 reference that pointed at
-            // player 1's pieces on the shared overlay (PLAN.md 3.4).
+            // player 1's pieces on the shared overlay.
             ReferenceRemap remap = new ReferenceRemap();
             remap.AddTree(p1Root.transform, p2Root.transform);
             if (p2WheelObject != null)

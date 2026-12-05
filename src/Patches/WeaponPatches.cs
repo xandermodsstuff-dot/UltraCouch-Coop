@@ -7,7 +7,7 @@ using UnityEngine;
 
 namespace UltrakillSplitscreen
 {
-    /// <summary>Player 2's remembered weapon, variation and arm go to player 2's own store (PLAN.md 3.5).</summary>
+    /// <summary>Player 2's remembered weapon, variation and arm go to player 2's own store.</summary>
     [HarmonyPatch]
     internal static class WeaponMemoryPatch
     {

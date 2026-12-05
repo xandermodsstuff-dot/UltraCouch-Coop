@@ -7,7 +7,7 @@ using HarmonyLib;
 namespace UltrakillSplitscreen
 {
     /// <summary>
-    /// The "current player" switch (PLAN.md section 2). The game reaches the player through MonoSingleton&lt;T&gt;.Instance;
+    /// The "current player" switch. The game reaches the player through MonoSingleton&lt;T&gt;.Instance;
     /// while code runs on behalf of player 2, every per-player singleton points at player 2's object instead.
     /// Switching writes the singletons' private static fields directly, so no game events fire. It happens a few
     /// hundred times a frame, so all the fields are written by one generated method per switch.

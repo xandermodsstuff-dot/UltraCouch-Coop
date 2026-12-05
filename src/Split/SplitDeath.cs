@@ -3,7 +3,7 @@ using UnityEngine;
 namespace UltrakillSplitscreen
 {
     /// <summary>
-    /// Death and the blood revive (PLAN.md 3.10).
+    /// Death and the blood revive.
     /// <list type="bullet">
     /// <item>A player who dies while the other lives goes <b>down</b>: no death screen, no slowdown, no "press R".
     /// Their body stays where it fell, and their half shows the living player's picture with "DOWN" and the revive

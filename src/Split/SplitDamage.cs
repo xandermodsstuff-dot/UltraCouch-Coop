@@ -5,7 +5,7 @@ using Object = UnityEngine.Object;
 namespace UltrakillSplitscreen
 {
     /// <summary>
-    /// Which player an attack hurts (PLAN.md 3.9). Touch attacks already act for the player touched. This class
+    /// Which player an attack hurts. Touch attacks already act for the player touched. This class
     /// covers the rest:
     /// <list type="bullet">
     /// <item>Ray attacks (enemy revolver beams, continuous lasers, the primes' dive attacks) check "did I hit the

@@ -3,7 +3,7 @@ using UnityEngine;
 namespace UltrakillSplitscreen
 {
     /// <summary>
-    /// Sound for two players (PLAN.md 3.13). Unity allows one audio listener, and it's player 1's. The game has its own
+    /// Sound for two players. Unity allows one audio listener, and it's player 1's. The game has its own
     /// mixer (<c>VirtualAudioManager</c>), which works out each sound's left and right volume from where "the
     /// listener" is and already adds several listening points together (for sounds heard through portals); the game
     /// only runs it in levels with portals. In split-screen it always runs, and player 2's head is added as a second

@@ -126,7 +126,7 @@ namespace UltrakillSplitscreen
     }
 
     /// <summary>
-    /// Either player's pause button pauses, closes menus and skips cutscenes (PLAN.md 3.12). These read
+    /// Either player's pause button pauses, closes menus and skips cutscenes. These read
     /// "the" input manager's Pause; in split-screen they accept player 2's too. Who controls the menu is stage 5.
     /// </summary>
     [HarmonyPatch]

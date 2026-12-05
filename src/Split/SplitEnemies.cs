@@ -8,7 +8,7 @@ using Object = UnityEngine.Object;
 namespace UltrakillSplitscreen
 {
     /// <summary>
-    /// Which player each enemy goes after (PLAN.md 3.9). Each enemy is tagged with a <see cref="SplitOwner"/> that
+    /// Which player each enemy goes after. Each enemy is tagged with a <see cref="SplitOwner"/> that
     /// follows its target, so all its own code (aiming, distance checks, movement prediction, "the player" in every
     /// form) runs as that player. The target is the nearest living player it can see, looked at again about once a
     /// second; it only switches for a clearly better choice, straight away to a player who hurts it, and always to

@@ -3,7 +3,7 @@ using UnityEngine;
 namespace UltrakillSplitscreen
 {
     /// <summary>
-    /// Teleports (PLAN.md 3.11).
+    /// Teleports.
     /// <list type="bullet">
     /// <item>A level teleport (a level script moving "the player" to the next part of the level) moves both players:
     /// the other one lands next to them.</item>

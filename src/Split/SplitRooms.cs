@@ -7,7 +7,7 @@ using UnityEngine;
 namespace UltrakillSplitscreen
 {
     /// <summary>
-    /// Rooms with two players (PLAN.md 3.11). The game turns whole rooms off to save work, assuming one player who
+    /// Rooms with two players. The game turns whole rooms off to save work, assuming one player who
     /// can't see them any more: walking up to a door turns off the rooms listed on it (<c>Door.deactivatedRooms</c>)
     /// and opening it turns its listed rooms on (<c>Door.activatedRooms</c>); invisible event triggers do the same
     /// (<c>ObjectActivator</c>: "turn these off", "turn these on"), and most levels use them more than doors.

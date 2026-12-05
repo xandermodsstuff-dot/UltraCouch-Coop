@@ -2,3 +2,9 @@ bin/
 obj/
 *.user
 .vs/
+
+# Development notes and agent instructions: kept on the developer's PC, not published.
+CLAUDE.md
+PLAN.md
+PROGRESS.md
+.claude/

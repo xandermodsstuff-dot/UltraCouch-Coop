@@ -5,7 +5,7 @@ using UnityEngine;
 namespace UltrakillSplitscreen
 {
     /// <summary>
-    /// A hit on an enemy runs as the player whose weapon made it (PLAN.md 3.6). Kills, style points, weapon
+    /// A hit on an enemy runs as the player whose weapon made it. Kills, style points, weapon
     /// freshness and multikill chains then go to that player's style meter, even when the hit arrives from
     /// somewhere neutral (a delayed explosion, a chain reaction, a ricochet). The enemy's own code it calls (its
     /// death) keeps that player (it counts as game code calling in, see <see cref="PlayerContext.Depth"/>), and the

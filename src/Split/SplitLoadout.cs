@@ -5,7 +5,7 @@ using UnityEngine;
 namespace UltrakillSplitscreen
 {
     /// <summary>
-    /// Both players carry the same arsenal (PLAN.md 3.5: the loadout is shared). The game rebuilds "the player's"
+    /// Both players carry the same arsenal (the loadout is shared). The game rebuilds "the player's"
     /// weapons or arms when one is picked up, bought or equipped at a shop terminal, or forced by the level, and only
     /// for whoever did it (or whoever a shop terminal first saw), so the other player only got it at the next
     /// restart. Here the partner's arsenal is rebuilt right after, from the same (shared) settings.

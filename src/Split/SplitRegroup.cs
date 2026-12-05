@@ -5,7 +5,7 @@ using UnityEngine.InputSystem;
 namespace UltrakillSplitscreen
 {
     /// <summary>
-    /// The leash (PLAN.md 3.11): a player who is stuck (fell somewhere with no way back, left outside a combat
+    /// The leash: a player who is stuck (fell somewhere with no way back, left outside a combat
     /// room, lost) holds the level-stats button (Tab / the controller's View button) for <see cref="HoldSeconds"/>
     /// to come back next to their partner. It counts as walking into any combat room the partner is waiting in.
     /// </summary>

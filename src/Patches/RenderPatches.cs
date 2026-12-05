@@ -218,7 +218,7 @@ namespace UltrakillSplitscreen
     }
 
     /// <summary>
-    /// Player 2's input manager must never write the game's Binds.json (PLAN.md 3.15); the controller layout goes to
+    /// Player 2's input manager must never write the game's Binds.json; the controller layout goes to
     /// the mod's own file, and keyboard binds are written by the game's own manager (<see cref="SplitSettings.BeforeSave"/>).
     /// </summary>
     [HarmonyPatch(typeof(InputManager), nameof(InputManager.SaveBindings))]

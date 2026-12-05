@@ -11,7 +11,7 @@ namespace UltrakillSplitscreen
     /// <summary>
     /// Anything created while player 2 is current (their bullets, coins, rockets, nails, explosions) is tagged as
     /// player 2's, so its own code later runs as player 2: a coin ricochets toward player 2's targets, a rocket
-    /// freezes with player 2's rocket freeze, and style and screen shake go to player 2 (PLAN.md section 2).
+    /// freezes with player 2's rocket freeze, and style and screen shake go to player 2.
     /// Player 1's own spawns are tagged too (for friendly fire and kill credit), and spawned enemies get a target.
     /// Unity's Instantiate overloads all funnel into the non-generic ones, except Instantiate&lt;T&gt;(T).
     /// </summary>

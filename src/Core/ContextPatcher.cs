@@ -333,7 +333,7 @@ namespace UltrakillSplitscreen
         }
 
         /// <summary>
-        /// Trigger and collision callbacks (PLAN.md section 2). A player's own parts always act for that player.
+        /// Trigger and collision callbacks. A player's own parts always act for that player.
         /// Anything else that touches a player's V1 (a hurt zone, an explosion, blood, a rocket being ridden)
         /// acts for the player it touched. Otherwise it acts for whoever spawned it.
         /// </summary>
@@ -411,7 +411,7 @@ namespace UltrakillSplitscreen
 
         /// <summary>
         /// Level objects whose trigger callbacks keep acting for "the player" (player 1, or player 2 while player 1
-        /// is down) whoever touched them (stage 8 decisions, PLAN.md 3.11):
+        /// is down) whoever touched them (stage 8 decisions):
         /// - the level end (FinalPit): its own patches run the game's end for player 1, who holds the results screen;
         /// - the level-start trigger (PlayerActivator): activates player 1 as the game does, and player 2 alongside;
         /// - platformer sections, Sisyphus Prime's intro and the Cyber Grind: one-player set pieces, stage 9.

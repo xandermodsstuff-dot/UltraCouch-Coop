@@ -8,8 +8,8 @@ namespace UltrakillSplitscreen
 {
     /// <summary>
     /// Level messages, tutorial messages, subtitles, boss health bars, the level name and the level stats sit on the
-    /// game's one full-screen overlay, centred on the whole screen, so in split-screen they sat across the dividing line
-    /// (PLAN.md 3.4). Each player's half now shows its own copy of them, laid out as on a small screen; the
+    /// game's one full-screen overlay, centred on the whole screen, so in split-screen they sat across the dividing
+    /// line. Each player's half now shows its own copy of them, laid out as on a small screen; the
     /// originals keep doing their work, hidden.
     /// <para>The copies are passive: every frame they take the originals' text, colours, sizes, positions and
     /// what's shown, and when the originals gain or lose parts (a new subtitle line, a new boss bar) the copies are
