@@ -4,8 +4,7 @@
 
 ### Two-player local split-screen for ULTRAKILL
 
-One PC. One copy of the game. One player on keyboard and mouse, one on a controller.<br>
-Two V1s, two screens, one very crowded Hell.
+A FULL SPLITSCREEN MOD FOR ULTRAKILL
 
 [![ULTRAKILL](https://img.shields.io/badge/ULTRAKILL-Steam-b00000?style=for-the-badge&labelColor=1a1a1a)](https://store.steampowered.com/app/1229490/ULTRAKILL/) [![BepInEx](https://img.shields.io/badge/BepInEx-5.4-e8e8e8?style=for-the-badge&labelColor=1a1a1a)](https://github.com/BepInEx/BepInEx) [![Players](https://img.shields.io/badge/players-2_local-f0b400?style=for-the-badge&labelColor=1a1a1a)](#how-to-play) [![Status](https://img.shields.io/badge/status-beta-3a7bd5?style=for-the-badge&labelColor=1a1a1a)](#known-limitations)
 
