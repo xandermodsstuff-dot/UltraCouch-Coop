@@ -150,7 +150,7 @@ namespace UltrakillSplitscreen
         public static string KeyName(int slot)
         {
             InputAction action = session?.Rigs[slot]?.Input?.InputSource?.Stats?.Action;
-            bool keyboard = slot == SplitInput.KeyboardSlot;
+            bool keyboard = SplitInput.UsesKeyboard(slot);
             string fallback = keyboard ? "TAB" : "VIEW";
             if (action == null)
             {
@@ -183,7 +183,7 @@ namespace UltrakillSplitscreen
         {
             InputManager input = session.Rigs[slot]?.Input;
             return input != null && input.InputSource != null && input.InputSource.Stats != null && input.InputSource.Stats.IsPressed
-                && (slot == SplitInput.KeyboardSlot || SplitInput.Pad != null);
+                && (SplitInput.UsesKeyboard(slot) || SplitInput.Pad != null);
         }
 
         private static bool CanRegroup(int slot)

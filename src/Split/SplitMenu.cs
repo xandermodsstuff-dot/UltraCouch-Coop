@@ -110,8 +110,9 @@ namespace UltrakillSplitscreen
         /// <summary>While paused, only the owner's pause button counts (it closes the menu and sub-menus).</summary>
         public static bool OwnerOnly(int slot)
         {
-            // If the controller disconnects while its player has the menu, the keyboard player can close it.
-            return Owner < 0 || slot == Owner || (Owner == SplitInput.PadSlot && SplitInput.Pad == null);
+            // If the owner's controller (or keyboard) disconnects while they have the menu, the other player can close it.
+            return Owner < 0 || slot == Owner || (SplitInput.UsesPad(Owner) && SplitInput.Pad == null)
+                || (SplitInput.BothKeyboards && SplitKeyboards.NeedsKeyboard(Owner));
         }
 
         public static void End()
@@ -129,11 +130,12 @@ namespace UltrakillSplitscreen
 
         /// <summary>
         /// The menus' own controls hear only the menu owner's devices. Outside the menu they hear the keyboard and
-        /// mouse (shop terminals' mouse clicks); the controller player points with the terminal's own pointer.
+        /// mouse (shop terminals' mouse clicks); the controller player points with the terminal's own pointer. When both
+        /// players have keyboards, the menus hear both: Windows has one mouse pointer. The settings are still the owner's.
         /// </summary>
         private static void LimitMenuDevices(SplitSession session, int slot)
         {
-            SetMenuDevices(SplitMenu.Owner >= 0 && slot == SplitInput.PadSlot);
+            SetMenuDevices(SplitMenu.Owner >= 0 && SplitInput.UsesPad(slot));
         }
 
         /// <summary>
@@ -146,7 +148,7 @@ namespace UltrakillSplitscreen
             {
                 return;
             }
-            SetMenuDevices(slot >= 0 && slot == SplitInput.PadSlot);
+            SetMenuDevices(SplitInput.UsesPad(slot));
         }
 
         private static void SetMenuDevices(bool pad)
@@ -208,7 +210,7 @@ namespace UltrakillSplitscreen
             TMP_Text label = ItemLabel(item);
             if (label != null)
             {
-                label.text = PlayerContext.Active && PlayerContext.Current == SplitInput.PadSlot ? "STICK SENSITIVITY" : item.asset.GetLabel();
+                label.text = PlayerContext.Active && SplitInput.UsesPad(PlayerContext.Current) ? "STICK SENSITIVITY" : item.asset.GetLabel();
             }
         }
 

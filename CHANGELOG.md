@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.2.0 (2026-12-22)
+
+- **Two keyboards and mice:** in the SPLITSCREEN options, set **Keyboard and mouse** to **BOTH PLAYERS** and each player
+  uses their own keyboard and mouse, no controller needed. The game asks each player once to press a key and click;
+  **Whose keyboard: ASK AGAIN** starts that over. Each player has their own keys and mouse sensitivity.
+- **Fixed:** holding a ground slam no longer bounces you into the air with your own shockwave.
+- **Fixed:** a dual-wield power-up goes to the player who picks it up, whoever made it appear.
+- **Fixed:** the Controls page always shows and changes the keys of the player who opened the menu, and keeps every change
+  at once.
+
 ## 0.1.0 (2026-12-05): first public release (beta)
 
 Two-player local split-screen for ULTRAKILL: one player on keyboard and mouse, one on a controller.

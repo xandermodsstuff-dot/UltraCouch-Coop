@@ -16,11 +16,12 @@ namespace UltrakillSplitscreen
         Double,
     }
 
-    /// <summary>Which player has the keyboard and mouse; the other has the controller.</summary>
+    /// <summary>Which player has the keyboard and mouse (the other has the controller), or both, with one each.</summary>
     public enum ControlsSetting
     {
         Player1Keyboard,
         Player1Controller,
+        BothKeyboards,
     }
 
     /// <summary>
@@ -62,7 +63,7 @@ namespace UltrakillSplitscreen
             PvpCoins = config.Bind("Split-screen", "PvpCoins", true,
                 "With PvP on, coins can bounce shots at the other player as they do at enemies. Also on the game's SPLITSCREEN settings tab.");
             Controls = config.Bind("Split-screen", "Controls", ControlsSetting.Player1Keyboard,
-                "Player1Keyboard: player 1 (left/top) uses the keyboard and mouse, player 2 the controller. Player1Controller: the other way round. Also on the game's SPLITSCREEN settings tab.");
+                "Player1Keyboard: player 1 (left/top) uses the keyboard and mouse, player 2 the controller. Player1Controller: the other way round. BothKeyboards: each player has their own keyboard and mouse (two of each plugged in); the game asks whose is whose. Also on the game's SPLITSCREEN settings tab.");
             DevBridge = config.Bind("Developer", "TestBridge", false,
                 "Testing tool: lets a script on this PC load levels and read the game's state. Only reachable from this PC.");
             DevBridgePort = config.Bind("Developer", "TestBridgePort", 27631,

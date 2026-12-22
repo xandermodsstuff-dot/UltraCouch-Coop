@@ -11,6 +11,7 @@ namespace UltrakillSplitscreen
         public static void RegisterAll()
         {
             DevInput.Register();
+            DevKeyboardCommands.Register();
             DevCounters.Register();
             DevLevelCommands.Register();
             DevEnemyCommands.Register();

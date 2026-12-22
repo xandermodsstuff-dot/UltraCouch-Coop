@@ -165,7 +165,9 @@ namespace UltrakillSplitscreen
             });
             DevBridge.Register("powerup", args =>
             {
-                // powerup <player>: a dual-wield power-up where that player stands, picked up as they walk into it.
+                // powerup <player> [maker]: a dual-wield power-up where that player stands, picked up as they walk into
+                // it. With a maker, it appears during that player's own action (their kill switching a room on, or
+                // their Sandbox arm placing it).
                 PlayerRig rig = SplitSession.Current?.Rigs[int.Parse(args[0]) - 1] ?? throw new InvalidOperationException("not split");
                 GameObject effect = new GameObject("Splitscreen test power-up effect");
                 effect.SetActive(false);
@@ -178,6 +180,29 @@ namespace UltrakillSplitscreen
                 DualWieldPickup dual = pickup.AddComponent<DualWieldPickup>();
                 dual.pickUpEffect = effect;
                 dual.juiceAmount = 30f;
+                if (args.Length > 1)
+                {
+                    int saved = PlayerContext.Save();
+                    PlayerContext.Enter(int.Parse(args[1]) - 1);
+                    PlayerContext.Actor = PlayerContext.ActorKind.Player;
+                    try
+                    {
+                        // As the game makes them: a new copy of a prefab.
+                        GameObject made = UnityEngine.Object.Instantiate(pickup);
+                        if (made.GetComponent<SplitOwner>() == null)
+                        {
+                            // This template sits in the scene, unlike a prefab: mark the copy as a prefab's would be.
+                            Owners.MarkSpawned(made, int.Parse(args[1]) - 1, true);
+                        }
+                        ContextPatcher.EnsureTypesForSpawn(null, made);
+                        UnityEngine.Object.Destroy(pickup);
+                        pickup = made;
+                    }
+                    finally
+                    {
+                        PlayerContext.Restore(saved);
+                    }
+                }
                 pickup.SetActive(true);
                 UnityEngine.Object.Destroy(pickup, 5f);
                 UnityEngine.Object.Destroy(effect, 5f);

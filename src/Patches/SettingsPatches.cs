@@ -292,15 +292,61 @@ namespace UltrakillSplitscreen
         }
     }
 
-    /// <summary>Rebinding for the controller player listens to their controller only.</summary>
+    /// <summary>
+    /// The controls page keeps "the" player's controls from when it was first opened. It takes the menu owner's each
+    /// time it's shown: otherwise it showed, and changed, the keys of whoever had opened it first.
+    /// </summary>
+    [HarmonyPatch]
+    internal static class ControlsPageOwnerPatch
+    {
+        private static readonly AccessTools.FieldRef<ControlsOptions, InputManager> Controls = AccessTools.FieldRefAccess<ControlsOptions, InputManager>("inman");
+
+        private static IEnumerable<MethodBase> TargetMethods()
+        {
+            yield return AccessTools.Method(typeof(ControlsOptions), "OnEnable");
+            yield return AccessTools.Method(typeof(ControlsOptions), "Rebuild");
+            yield return AccessTools.Method(typeof(ControlsOptions), nameof(ControlsOptions.ResetToDefault));
+        }
+
+        private static void Prefix(ControlsOptions __instance)
+        {
+            if (PlayerContext.Active)
+            {
+                Controls(__instance) = MonoSingleton<InputManager>.Instance;
+            }
+        }
+    }
+
+    /// <summary>"Reset all" on the controls page is kept at once, like every other change (<see cref="SplitInput"/>).</summary>
+    [HarmonyPatch(typeof(InputManager), nameof(InputManager.ResetToDefault), new Type[0])]
+    internal static class ControlsResetSavePatch
+    {
+        private static void Postfix(InputManager __instance)
+        {
+            if (SplitSession.Current != null)
+            {
+                __instance.SaveBindings(__instance.InputSource.Actions.asset);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Rebinding for the controller player listens to their controller only; when both players have keyboards, to the
+    /// player's own keyboard and mouse (the PC's hears every key too, and would count each press twice).
+    /// </summary>
     [HarmonyPatch(typeof(InputManager), nameof(InputManager.WaitForButton))]
     internal static class Player2RebindPatch
     {
         private static void Prefix(InputManager __instance, ref List<string> allowedPaths)
         {
-            if (PlayerContext.Active && Owners.Of(__instance) == SplitInput.PadSlot)
+            int slot = PlayerContext.Active ? Owners.Of(__instance) : Owners.None;
+            if (SplitInput.UsesPad(slot))
             {
                 allowedPaths = new List<string> { "<Gamepad>" };
+            }
+            else if (slot >= 0 && SplitInput.BothKeyboards)
+            {
+                allowedPaths = SplitKeyboards.DevicesOf(slot).Select(d => d.path).ToList();
             }
         }
     }

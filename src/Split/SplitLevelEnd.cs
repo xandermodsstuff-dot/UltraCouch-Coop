@@ -20,6 +20,8 @@ namespace UltrakillSplitscreen
     {
         private static readonly MethodInfo PitEnter = AccessTools.Method(typeof(FinalPit), "OnTriggerEnter");
         private static readonly AccessTools.FieldRef<FinalPit, GameObject> PitPlayer = AccessTools.FieldRefAccess<FinalPit, GameObject>("player");
+        private static readonly AccessTools.FieldRef<FinalPit, StatsManager> PitStats = AccessTools.FieldRefAccess<FinalPit, StatsManager>("sm");
+        private static readonly MethodInfo PitStart = AccessTools.Method(typeof(FinalPit), "Start");
         private static readonly MethodInfo WriteFile = AccessTools.Method(typeof(GameProgressSaver), "WriteFile");
         private static readonly MethodInfo CurrentLevelPath = AccessTools.PropertyGetter(typeof(GameProgressSaver), "resolveCurrentLevelPath");
 
@@ -95,6 +97,19 @@ namespace UltrakillSplitscreen
             if (session == null)
             {
                 return true;
+            }
+            if (PitStats(pit) == null)
+            {
+                // Switched on around a player, it's touched before its own first frame has set it up.
+                int previous = PlayerContext.Enter(PlayerContext.P1);
+                try
+                {
+                    PitStart.Invoke(pit, null);
+                }
+                finally
+                {
+                    PlayerContext.Exit(previous);
+                }
             }
             // The pit remembered "the player" when it started; that's player 1 (the results screen is theirs).
             PitPlayer(pit) = session.P1.Root;

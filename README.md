@@ -22,8 +22,8 @@ A FULL SPLITSCREEN MOD FOR ULTRAKILL
 
 ## What is this?
 
-**ULTRACOUCH CO-OP** turns ULTRAKILL into a couch co-op game. Plug in a controller, start a level, and the screen
-splits in two: each player gets their own V1 with their own camera, guns, arms, health, stamina, style meter and HUD,
+**ULTRACOUCH CO-OP** turns ULTRAKILL into a couch co-op game. Plug in a controller, or a second keyboard and
+mouse, start a level, and the screen splits in two: each player gets their own V1 with their own camera, guns, arms, health, stamina, style meter and HUD,
 in the same world, fighting the same enemies.
 
 It covers the whole campaign, from the Prelude through Fraud, plus the Cyber Grind and the Sandbox. It runs entirely
@@ -40,8 +40,8 @@ exactly as it was.
 
 ### 🎮 True split-screen
 - **Side by side** or **top and bottom**, switchable at any time.
-- Keyboard and mouse moves only its player, the controller only theirs. Neither device can ever move the other V1.
-- Choose which player gets the keyboard.
+- One player on keyboard and mouse and one on a controller, or **a keyboard and mouse each**.
+- Each player's devices move only their own V1, never the other's.
 
 </td>
 <td width="50%" valign="top">
@@ -122,7 +122,7 @@ exactly as it was.
 |---|---|
 | **Game** | ULTRAKILL on Steam (Windows), current version |
 | **Mod loader** | [BepInEx 5](https://thunderstore.io/c/ultrakill/p/BepInEx/BepInExPack/) (BepInExPack 5.4.2305), easiest through [r2modman](https://thunderstore.io/package/ebkr/r2modman/) |
-| **Hardware** | One keyboard and mouse, and one controller that ULTRAKILL recognises (for example an Xbox or PlayStation controller) |
+| **Hardware** | A keyboard and mouse, plus either a controller that ULTRAKILL recognises (for example an Xbox or PlayStation controller) or a second keyboard and mouse |
 | **Players** | Two, on the same PC. There is no online play. |
 
 <br>
@@ -162,7 +162,7 @@ settings are kept.
 
 ## How to play
 
-1. Connect a controller **before** you load a level.
+1. Connect a controller **before** you load a level (or see [Two keyboards and mice](#two-keyboards-and-mice)).
 2. Start any campaign level, the Cyber Grind or the Sandbox.
 3. The screen splits. Player 1 is on the **left** (or **top**), player 2 on the **right** (or **bottom**).
 
@@ -184,6 +184,17 @@ the level plays as normal single-player.
 - **Swapping devices:** set **KEYBOARD AND MOUSE** to **PLAYER 2** on the SPLITSCREEN tab, and player 1 gets the
   controller. Controls follow the device: keybinds and mouse sensitivity stay with the keyboard, the controller
   layout and stick sensitivity go with the controller.
+
+### Two keyboards and mice
+
+No controller? Both players can use their own keyboard and mouse.
+
+1. Plug in both keyboards and both mice.
+2. In **Options → SPLITSCREEN**, set **KEYBOARD AND MOUSE** to **BOTH PLAYERS**.
+3. Start a level. Each half asks in turn: **PRESS ANY KEY ON YOUR KEYBOARD** and **CLICK YOUR MOUSE**. Player 1 goes first.
+
+The mod remembers whose is whose. To choose again, use **WHOSE KEYBOARD: ASK AGAIN** on the same tab. Each player has
+their own keybinds and mouse sensitivity. In menus both mice move the same pointer, because Windows has only one.
 
 ### Going down and coming back
 
@@ -221,7 +232,8 @@ mod's own config file, never in the game's settings.
 | Setting | Choices | Default | What it does |
 |---|---|---|---|
 | **SCREEN SPLIT** | Side by side / Top and bottom | Side by side | How the screen is divided. Changes instantly. |
-| **KEYBOARD AND MOUSE** | Player 1 / Player 2 | Player 1 | Who gets the keyboard. The other player gets the controller. |
+| **KEYBOARD AND MOUSE** | Player 1 / Player 2 / Both players | Player 1 | Who gets the keyboard. The other player gets the controller. **Both players:** one keyboard and mouse each. |
+| **WHOSE KEYBOARD** | Ask again | | With two keyboards, asks both players again which keyboard and mouse are theirs. |
 | **ENEMY AND BOSS HEALTH** | Normal / Double | Normal | Double: every enemy and boss takes twice the damage to kill. |
 | **BLOOD TO REVIVE** | 25 to 500 | 200 | Blood needed to bring a downed partner back within 15 seconds. |
 | **PVP** | Off / On | Off | Your weapons hurt each other: shots, punches, explosions and projectiles. |
@@ -232,7 +244,7 @@ mod's own config file, never in the game's settings.
 Each player has their own, saved separately:
 
 - **Field of view**, **sensitivity** (mouse or stick), **invert look**, **camera tilt** and **screen shake**.
-- **Controls:** keybinds for the keyboard player, button layout for the controller player.
+- **Controls:** keybinds for a keyboard player, button layout for a controller player.
 - **V1 colours:** at any shop terminal, press **V1 Color**. It works like a weapon's colour window: presets
   (Standard, Crimson, Verdant, Gilded, Ivory) or custom paint, metal and light colours. Your partner sees them, and
   your own hands and punches wear them too.
@@ -286,7 +298,8 @@ If big fights get heavy, the usual ULTRAKILL options help: lower resolution or p
   it works rather than a bug.
 - **Some sounds** that the game plays outside its own sound mixer (mostly ambient loops) are heard from player 1's
   position.
-- **Two controllers, or two keyboards,** aren't supported. One player always uses the keyboard and mouse.
+- **Two controllers** aren't supported. At least one player uses a keyboard and mouse.
+- **Two keyboards and mice** are new in 0.2.0. If a keyboard or mouse isn't recognised, please report which one it is.
 - **PvP** is new and its balance is a first guess. The Jackhammer and the whiplash don't hit players.
 - **Custom levels** don't split yet.
 - Built for the current Steam version of ULTRAKILL. A big game update may break parts of it until the mod is updated.
@@ -306,7 +319,8 @@ No. This is local split-screen only: two people on one PC. The mod never connect
 <summary><b>The screen doesn't split.</b></summary>
 <br>
 
-- Connect the controller **before** loading the level. With no controller, levels play as single-player.
+- Connect the controller **before** loading the level. With no controller, levels play as single-player, unless
+  **KEYBOARD AND MOUSE** is set to **BOTH PLAYERS**.
 - Split-screen only starts inside a level (campaign, Cyber Grind or Sandbox), never in menus.
 - Check that the game sees the controller: it should move through the main menu.
 - Make sure the mod is enabled in r2modman and that you launched with **Start modded**.

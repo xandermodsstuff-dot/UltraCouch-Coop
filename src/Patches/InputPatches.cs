@@ -34,7 +34,7 @@ namespace UltrakillSplitscreen
             int slot = SplitInput.OwnerOf(device);
             if (slot < 0)
             {
-                // A gamepad that isn't the controller player's: nobody's.
+                // A gamepad that isn't the controller player's, or the PC's own keyboard while each player has one.
                 return false;
             }
             SplitInput.SetLastButtonDevice(slot, device);
@@ -92,7 +92,7 @@ namespace UltrakillSplitscreen
 
         private static bool Prefix(RumbleKey key, ref PendingVibration __result)
         {
-            if (!PlayerContext.Active || PlayerContext.Current != SplitInput.KeyboardSlot)
+            if (!PlayerContext.Active || !SplitInput.UsesKeyboard(PlayerContext.Current))
             {
                 return true;
             }

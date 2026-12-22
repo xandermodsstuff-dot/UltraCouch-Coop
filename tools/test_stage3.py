@@ -9,6 +9,18 @@ import sys
 from splittest import check, counts, delta, get, ok, players, report, turned, wait
 
 
+def hook_states():
+    """Each player's whiplash over the next moment: "Ready" only if it never left (a throw into the air lasts about 0.15 s)."""
+    seen = ["Ready", "Ready"]
+    for _ in range(10):
+        for player in (1, 2):
+            state = get(player, "HookArm", "state")
+            if state != "Ready":
+                seen[player - 1] = state
+        wait(0.02)
+    return seen
+
+
 def main():
     # Every slot fires for its own player only.
     filled = [len(s) > 0 for s in ok("loadout")[0]["slots"]]
@@ -116,8 +128,7 @@ def main():
     else:
         h1, h2 = get(1, "HookArm", "state"), get(2, "HookArm", "state")
         ok("key R 300")
-        wait(0.15)
-        h1b, h2b = get(1, "HookArm", "state"), get(2, "HookArm", "state")
+        h1b, h2b = hook_states()
         check("R throws player 1's whiplash only", h1 == "Ready" and h1b != "Ready" and h2b == "Ready", f"p1 {h1}->{h1b}, p2 {h2}->{h2b}")
         wait(1.5)
         # The game's controller layout throws the whiplash with both shoulder buttons together.
@@ -126,8 +137,7 @@ def main():
         # a few milliseconds apart can land in one frame, and then the game doesn't see a chord).
         wait(0.05)
         ok("pad button RightShoulder 300")
-        wait(0.15)
-        h1c, h2c = get(1, "HookArm", "state"), get(2, "HookArm", "state")
+        h1c, h2c = hook_states()
         check("LB+RB throws player 2's whiplash only", h2c != "Ready" and h1c == "Ready", f"p1 {h1c}, p2 {h2c}")
         wait(1.5)
 

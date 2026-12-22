@@ -187,7 +187,7 @@ namespace UltrakillSplitscreen
             return half;
         }
 
-        private static TextMeshProUGUI MakeText(RectTransform parent, string name, TMP_FontAsset font, Vector2 anchor, float size, Color color)
+        internal static TextMeshProUGUI MakeText(RectTransform parent, string name, TMP_FontAsset font, Vector2 anchor, float size, Color color)
         {
             GameObject go = new GameObject(name, typeof(RectTransform));
             go.layer = parent.gameObject.layer;

@@ -165,7 +165,7 @@ namespace UltrakillSplitscreen
             }
             if (Input.GetKeyDown(KeyCode.Home) || Input.GetKeyDown(KeyCode.Tilde) || Input.GetKeyDown(KeyCode.BackQuote))
             {
-                SplitMenu.NotePausePressed(SplitInput.KeyboardSlot);
+                SplitMenu.NotePausePressed(SplitInput.KeyboardPlayerPressing(Key.Home, Key.Backquote));
                 return;
             }
             Gamepad pad = Gamepad.current;

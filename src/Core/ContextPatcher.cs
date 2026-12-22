@@ -285,6 +285,33 @@ namespace UltrakillSplitscreen
             }
         }
 
+        /// <summary>
+        /// Weapons' projectiles: when a player's own shot touches the other player, the rest of its code keeps acting
+        /// for the player who fired it (their style, their explosion).
+        /// </summary>
+        private static readonly HashSet<Type> Shots = new HashSet<Type>
+        {
+            typeof(Projectile), typeof(Cannonball), typeof(BlackHoleProjectile), typeof(Grenade), typeof(Nail),
+            typeof(Harpoon), typeof(Coin), typeof(Chainsaw), typeof(Explosion),
+        };
+
+        /// <summary>A touch callback running for the player it touched.</summary>
+        private struct Touch
+        {
+            public SplitOwner Owner;
+            public int Slot;
+            public int Depth;
+        }
+
+        // Touch callbacks running right now, innermost last (one, as good as always).
+        private static readonly List<Touch> Touches = new List<Touch>();
+
+        /// <summary>Forgets touches in progress (split-screen ending, or a frame that didn't unwind).</summary>
+        public static void ResetTouches()
+        {
+            Touches.Clear();
+        }
+
         /// <summary>Wrapped calls so far (the test bridge's frame timing reads it).</summary>
         public static int Calls;
 
@@ -310,6 +337,13 @@ namespace UltrakillSplitscreen
                 return;
             }
             SplitOwner owner = Owners.OwnerOf(component);
+            if (Touches.Count > 0 && (object)owner != null && ReferenceEquals(Touches[Touches.Count - 1].Owner, owner))
+            {
+                // Something a player touched, calling its own next step (a pickup giving its power-up, a pad launching):
+                // still for the player who touched it, not for whoever it was spawned for.
+                PlayerContext.Enter(Touches[Touches.Count - 1].Slot);
+                return;
+            }
             if ((object)owner == null)
             {
                 // A player's helper on a shared object (their input manager...), or nobody's.
@@ -360,6 +394,11 @@ namespace UltrakillSplitscreen
             {
                 // Touching a player: acts for them, but it's still whatever it was (an enemy's sword, a hazard).
                 PlayerContext.Enter(slot);
+                SplitOwner owner = Owners.OwnerOf(__instance);
+                if ((object)owner != null && !owner.FollowsTarget && !(owner.PlayerMade && Shots.Contains(__instance.GetType())))
+                {
+                    Touches.Add(new Touch { Owner = owner, Slot = slot, Depth = PlayerContext.Depth - 1 });
+                }
             }
             else
             {
@@ -405,6 +444,10 @@ namespace UltrakillSplitscreen
         internal static Exception Finalizer(Exception __exception, int __state)
         {
             PlayerContext.Depth--;
+            while (Touches.Count > 0 && Touches[Touches.Count - 1].Depth >= PlayerContext.Depth)
+            {
+                Touches.RemoveAt(Touches.Count - 1);
+            }
             PlayerContext.Restore(__state);
             return __exception;
         }

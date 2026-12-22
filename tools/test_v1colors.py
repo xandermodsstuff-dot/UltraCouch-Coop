@@ -57,8 +57,25 @@ def colours(player):
     return ok(f"v1color {player}")
 
 
+def body_share(viewer, wanted):
+    """How much of the box around the other player's V1 has a colour, as the viewer's half shows it (0 to 1)."""
+    pixels = body_pixels(viewer, 60)
+    return sum(1 for p in pixels if wanted(*p)) / len(pixels)
+
+
+def green(r, g, b):
+    return g > r + 25 and g > b + 10
+
+
 def body_colour(viewer):
     """The average colour in the middle of the other player's V1, as the viewer's half shows it."""
+    pixels = body_pixels(viewer, 4)
+    pixels = [p for p in pixels if max(p) - min(p) > 40] or pixels
+    return tuple(round(sum(p[i] for p in pixels) / len(pixels)) for i in range(3))
+
+
+def body_pixels(viewer, across):
+    """The picture around the other player's V1, chest to thighs, this many 400ths of the half to each side."""
     state = ok("state")["players"]
     me, other = state[viewer - 1], state[2 - viewer]
     x, y, z = (float(c) for c in me["position"].strip("()").split(","))
@@ -82,11 +99,9 @@ def body_colour(viewer):
     vx, vy, vw, vh = (float(part.split(":")[1]) for part in me["viewport"].strip("()").split(", "))
     x_mid = vx + vw / 2
     y_top = 1 - (vy + vh)
-    # A column down the middle of the half, chest to thighs; only coloured pixels count (not V1's dark joints).
-    pixels = [image.getpixel((int(w * (x_mid + vw * dx / 400)), int(h * (y_top + vh * (0.36 + dy / 100)))))
-              for dx in range(-4, 5) for dy in range(0, 35)]
-    pixels = [p for p in pixels if max(p) - min(p) > 40] or pixels
-    return tuple(round(sum(p[i] for p in pixels) / len(pixels)) for i in range(3))
+    # The averages count only coloured pixels (not V1's dark joints).
+    return [image.getpixel((int(w * (x_mid + vw * dx / 400)), int(h * (y_top + vh * (0.36 + dy / 100)))))
+            for dx in range(-across, across + 1) for dy in range(0, 35)]
 
 
 def main():
@@ -98,7 +113,7 @@ def main():
     for player in (1, 2):
         ok(f"v1color {player} custom off")
         ok(f"v1color {player} preset 0")
-    plain = body_colour(1)
+    plain = body_share(1, green)
 
     # Player 1 at the terminal, with the mouse.
     ok(f'gotopath 1 "{SHOP}"')
@@ -139,9 +154,10 @@ def main():
     ok("tp 1 0 0.5 253 0")
     ok("tp 2 1.5 0.5 253 0")
     wait(0.5)
-    p2_seen = body_colour(1)
+    p2_seen = body_share(1, green)
     p1_seen = body_colour(2)
-    check("view: player 1 sees player 2's V1 green", p2_seen[1] > p2_seen[0] and p2_seen[1] > p2_seen[2], f"{p2_seen} (plain {plain})")
+    # Not the average colour: the gun they hold can cover their chest.
+    check("view: player 1 sees player 2's V1 green", p2_seen > 0.03 and p2_seen > plain * 5, f"{p2_seen:.1%} of the picture (plain {plain:.1%})")
     check("view: player 2 sees player 1's V1 red", p1_seen[0] > p1_seen[1] + 30 and p1_seen[0] > p1_seen[2] + 30, str(p1_seen))
 
     # Each player's own first-person hands: the gun hand and every arm, whatever fist they hold.

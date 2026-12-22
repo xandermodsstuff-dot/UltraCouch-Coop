@@ -162,7 +162,9 @@ namespace UltrakillSplitscreen
                 }
                 SettingsPageBuilder builder = copy.GetComponent<SettingsPageBuilder>();
                 BuilderPage(builder) = Page;
-                builder.buttonEvents = new List<SettingsButtonEvent>();
+                UnityEvent ask = new UnityEvent();
+                ask.AddListener(SplitKeyboards.Forget);
+                builder.buttonEvents = new List<SettingsButtonEvent> { new SettingsButtonEvent { buttonItem = AskAgain, onClickEvent = ask } };
                 builder.groupInterrupts = new List<SettingsGroupInterrupt>();
                 builder.customTopSelectables = new Selectable[0];
                 builder.customBottomSelectables = new Selectable[0];
@@ -247,6 +249,23 @@ namespace UltrakillSplitscreen
                 .Select(i => $"{button.onClick.GetPersistentTarget(i)?.GetType().Name}.{button.onClick.GetPersistentMethodName(i)}"));
         }
 
+        /// <summary>For two keyboards: asks both players again which keyboard and mouse are theirs.</summary>
+        private static SettingsItem AskAgain
+        {
+            get
+            {
+                if (askAgain == null)
+                {
+                    askAgain = Item("", "Whose keyboard", SettingsItemType.Button);
+                    askAgain.buttonLabel = "ASK AGAIN";
+                    askAgain.noResetButton = true;
+                }
+                return askAgain;
+            }
+        }
+
+        private static SettingsItem askAgain;
+
         /// <summary>The page, described the way the game describes its own settings pages.</summary>
         private static SettingsPage Describe()
         {
@@ -258,8 +277,9 @@ namespace UltrakillSplitscreen
             category.items = new List<SettingsItem>
             {
                 Dropdown(SplitOptions.LayoutKey, "Screen split", "SIDE BY SIDE", "TOP AND BOTTOM"),
-                // The other player has the controller.
-                Dropdown(SplitOptions.ControlsKey, "Keyboard and mouse", "PLAYER 1", "PLAYER 2"),
+                // The other player has the controller; "both" needs two keyboards and two mice.
+                Dropdown(SplitOptions.ControlsKey, "Keyboard and mouse", "PLAYER 1", "PLAYER 2", "BOTH PLAYERS"),
+                AskAgain,
                 Dropdown(SplitOptions.EnemyHealthKey, "Enemy and boss health", "NORMAL", "DOUBLE"),
                 BloodSlider(),
                 Dropdown(SplitOptions.PvpKey, "PvP", "OFF", "ON"),

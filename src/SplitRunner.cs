@@ -88,7 +88,8 @@ namespace UltrakillSplitscreen
             {
                 return false;
             }
-            return Gamepad.all.Count > 0 || ModConfig.SplitWithoutController.Value;
+            return Gamepad.all.Count > 0 || ModConfig.SplitWithoutController.Value
+                || ModConfig.Controls.Value == ControlsSetting.BothKeyboards;
         }
 
         private void Update()
@@ -114,6 +115,7 @@ namespace UltrakillSplitscreen
                 }
                 PlayerContext.Depth = 0;
                 PlayerContext.Actor = PlayerContext.ActorKind.None;
+                ContextPatcher.ResetTouches();
             }
             // Enemies pick their targets before their own frame runs.
             SplitEnemies.Tick();
@@ -172,6 +174,7 @@ namespace UltrakillSplitscreen
             session.HudMirror?.Update();
             if (DevPerf.On) DevPerf.Lap(ref lap, "HudMirror.Update");
             HintHud.Apply();
+            KeyboardSetupHud.Tick();
             if (DevPerf.On) DevPerf.Lap(ref lap, "HintHud.Apply");
             if (Time.frameCount % 120 == 0)
             {

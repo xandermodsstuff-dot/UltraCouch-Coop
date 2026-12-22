@@ -93,6 +93,7 @@ namespace UltrakillSplitscreen
         private void Update()
         {
             DevInput.Tick();
+            DevKeyboardCommands.Tick();
             while (this.queue.TryDequeue(out Request request))
             {
                 request.Reply = this.Run(request.Line);

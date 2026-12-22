@@ -59,7 +59,9 @@ namespace UltrakillSplitscreen
         /// <summary>
         /// Who a spawned object acts for. A player's own code spawning something makes it that player's (their
         /// attack). Anything else spawned while acting for player 2 (an enemy's shot at player 2) acts for player 2
-        /// but isn't theirs. Things spawned for player 1 by shared or enemy code stay as the game has them.
+        /// but isn't theirs. Things spawned for player 1 by shared or enemy code stay as the game has them. A copy of
+        /// something placed in the level (a checkpoint rebuilding its rooms) is the level's, like the original: tagged,
+        /// everything in the room, pickups included, would act for the player who set off the restart.
         /// </summary>
         private static void Tag(GameObject spawned, Object original)
         {
@@ -86,11 +88,22 @@ namespace UltrakillSplitscreen
                 }
                 return;
             }
+            if ((object)existing == null && IsLevelContent(original))
+            {
+                return;
+            }
             Owners.MarkSpawned(spawned, slot, playersOwn);
             if (slot == PlayerContext.P2)
             {
                 ContextPatcher.EnsureTypesForSpawn(original, spawned);
             }
+        }
+
+        /// <summary>An object placed in a scene that acts for nobody (a prefab isn't in any scene).</summary>
+        private static bool IsLevelContent(Object original)
+        {
+            GameObject source = original as GameObject ?? (original as Component)?.gameObject;
+            return source != null && source.scene.IsValid() && (object)Owners.OwnerOf(source.transform) == null;
         }
     }
 }

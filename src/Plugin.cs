@@ -14,7 +14,7 @@ namespace UltrakillSplitscreen
     {
         public const string Guid = "ultrakill.splitscreen";
         public const string Name = "ULTRAKILL Split-Screen";
-        public const string Version = "0.1.0";
+        public const string Version = "0.2.0";
 
         internal static ManualLogSource Log;
         internal static Harmony Harmony;

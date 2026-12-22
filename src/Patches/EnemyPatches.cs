@@ -139,17 +139,27 @@ namespace UltrakillSplitscreen
         }
     }
 
-    /// <summary>A shockwave (a stomp, a slam) hits each player once.</summary>
+    /// <summary>
+    /// A shockwave (a stomp, a slam) hits each player once. The one a player's own held slam makes starts out marked
+    /// "has hit the player", which is how the game keeps it from ever launching them: it hits neither player.
+    /// </summary>
     [HarmonyPatch(typeof(PhysicalShockwave), "CheckCollision")]
     internal static class ShockwaveHitPatch
     {
         private static void Prefix(PhysicalShockwave __instance, Collider col, out int __state)
         {
             __state = PlayerContext.Active ? Owners.BodyOf(col) : Owners.None;
-            if (__state >= 0)
+            if (__state < 0)
             {
-                __instance.hasHurtPlayer = SplitDamage.AlreadyHit(__instance, __state);
+                return;
             }
+            if (!SplitDamage.Tracked(__instance))
+            {
+                bool harmless = __instance.hasHurtPlayer;
+                SplitDamage.SetHit(__instance, PlayerContext.P1, harmless);
+                SplitDamage.SetHit(__instance, PlayerContext.P2, harmless);
+            }
+            __instance.hasHurtPlayer = SplitDamage.AlreadyHit(__instance, __state);
         }
 
         private static Exception Finalizer(PhysicalShockwave __instance, Exception __exception, int __state)
@@ -157,6 +167,8 @@ namespace UltrakillSplitscreen
             if (__state >= 0 && __instance != null)
             {
                 SplitDamage.SetHit(__instance, __state, __instance.hasHurtPlayer);
+                // Its copies on the other side of a portal read the flag before asking: true only once both are hit.
+                __instance.hasHurtPlayer = SplitDamage.AlreadyHit(__instance, PlayerContext.P1) && SplitDamage.AlreadyHit(__instance, PlayerContext.P2);
             }
             return __exception;
         }

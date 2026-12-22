@@ -100,6 +100,7 @@ namespace UltrakillSplitscreen
             SplitLevelEnd.End();
             SplitCutscenes.End();
             HintHud.End();
+            KeyboardSetupHud.End();
             Current.HudMirror?.End();
             SplitLevelFlowStats.Reset();
             SplitInput.End();
@@ -124,6 +125,7 @@ namespace UltrakillSplitscreen
             ParryFlashPatch.Shown.Clear();
             ViewIsolation.End();
             ContextWarmUp.End();
+            ContextPatcher.ResetTouches();
             PlayerContext.End();
             SplitSettings.End();
             Owners.Clear();
@@ -334,6 +336,7 @@ namespace UltrakillSplitscreen
             ContextWarmUp.Begin();
             SplitDeath.Begin(this);
             HintHud.Begin(this);
+            KeyboardSetupHud.Begin(this);
             SplitArenas.Begin(this);
             SplitRegroup.Begin(this);
             SplitLevelEnd.Begin(this);

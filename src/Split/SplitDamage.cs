@@ -173,6 +173,12 @@ namespace UltrakillSplitscreen
             }
         }
 
+        /// <summary>Whether <see cref="SetHit"/> was ever called for this attack.</summary>
+        public static bool Tracked(Object attack)
+        {
+            return HitMasks.ContainsKey(attack.GetInstanceID());
+        }
+
         /// <summary>A thrown sword or spear touched a player; its hit lands a moment later.</summary>
         public static void SetTouched(Object thrown, int slot)
         {

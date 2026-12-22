@@ -144,16 +144,17 @@ namespace UltrakillSplitscreen
             });
             DevBridge.Register("controls", args =>
             {
-                // controls [keyboardPlayer 1|2]: who has the keyboard and mouse (and sets it, as the option does).
+                // controls [1|2|both]: who has the keyboard and mouse (and sets it, as the option does).
                 if (args.Length > 0)
                 {
-                    SplitOptions.TrySet(SplitOptions.ControlsKey, args[0] == "2" ? 1 : 0);
+                    SplitOptions.TrySet(SplitOptions.ControlsKey, args[0] == "both" ? 2 : args[0] == "2" ? 1 : 0);
                 }
                 SplitSession session = SplitSession.Current;
                 return new
                 {
                     option = ModConfig.Controls.Value.ToString(),
-                    keyboardPlayer = SplitInput.KeyboardSlot + 1,
+                    both = SplitInput.BothKeyboards,
+                    keyboardPlayer = SplitInput.BothKeyboards ? 0 : 2 - SplitInput.PadSlot,
                     controllerPlayer = SplitInput.PadSlot + 1,
                     pad = SplitInput.Pad?.name,
                     players = session?.Rigs.Select(r => new

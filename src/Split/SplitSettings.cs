@@ -40,20 +40,35 @@ namespace UltrakillSplitscreen
 
         /// <summary>
         /// Look sensitivity belongs to the device, not the player: the mouse's is kept in player 1's file and the
-        /// stick's in player 2's (where they were before players could swap devices), whoever has them.
+        /// stick's in player 2's (where they were before players could swap devices), whoever has them. When both
+        /// players have a mouse, player 2's is kept in their file too (<see cref="SecondMouseKey"/>).
         /// </summary>
         private static int StoreFor(string key, int slot)
         {
-            if (key == "mouseSensitivity")
+            if (key == "mouseSensitivity" && !SplitInput.BothKeyboards)
             {
-                return slot == SplitInput.PadSlot ? PlayerContext.P2 : PlayerContext.P1;
+                return SplitInput.UsesPad(slot) ? PlayerContext.P2 : PlayerContext.P1;
             }
             return slot;
         }
 
+        /// <summary>Player 2's mouse sensitivity when both players have a mouse (theirs under the usual name is the stick's).</summary>
+        private const string SecondMouseKey = "mouseSensitivity.mouse";
+
+        private static bool IsSecondMouse(string key, int slot)
+        {
+            return key == "mouseSensitivity" && slot == PlayerContext.P2 && SplitInput.BothKeyboards;
+        }
+
         public static bool TryGet(string key, out JToken value)
         {
-            return PlayerStore.For(StoreFor(key, PlayerContext.Current)).TryGet(key, out value);
+            int slot = PlayerContext.Current;
+            if (IsSecondMouse(key, slot))
+            {
+                // Until they change it, the same as player 1's mouse.
+                return PlayerStore.For(slot).TryGet(SecondMouseKey, out value) || PlayerStore.For(PlayerContext.P1).TryGet(key, out value);
+            }
+            return PlayerStore.For(StoreFor(key, slot)).TryGet(key, out value);
         }
 
         /// <summary>
@@ -64,7 +79,7 @@ namespace UltrakillSplitscreen
         public static void Set(string key, object value)
         {
             int slot = PlayerContext.Current;
-            PlayerStore.For(StoreFor(key, slot)).Set(key, JToken.FromObject(value));
+            PlayerStore.For(StoreFor(key, slot)).Set(IsSecondMouse(key, slot) ? SecondMouseKey : key, JToken.FromObject(value));
             Action<string, object> handlers = PrefsManager.onPrefChanged;
             if (handlers == null)
             {
@@ -106,11 +121,14 @@ namespace UltrakillSplitscreen
         /// <summary>The controls page shows keyboard and mouse for the keyboard player and the controller for the controller player.</summary>
         public static InputControlScheme Scheme(InputActions actions)
         {
-            return PlayerContext.Active && PlayerContext.Current == SplitInput.PadSlot ? actions.GamepadScheme : actions.KeyboardMouseScheme;
+            return PlayerContext.Active && SplitInput.UsesPad(PlayerContext.Current) ? actions.GamepadScheme : actions.KeyboardMouseScheme;
         }
 
         /// <summary>The controller layout's file (named from when only player 2 could have the controller).</summary>
         private static string Player2BindsPath => Path.Combine(PlayerStore.Folder, "player2-controller.json");
+
+        /// <summary>Player 2's own keyboard binds, for when both players have a keyboard.</summary>
+        private static string Player2KeyboardPath => Path.Combine(PlayerStore.Folder, "player2-keyboard.json");
 
         private static bool forwarding;
 
@@ -123,7 +141,8 @@ namespace UltrakillSplitscreen
         /// <item>the controller player's controls save the controller layout to the mod's file;</item>
         /// <item>the keyboard binds go to the game's Binds.json as in the normal game, always written by the game's
         /// own input manager (player 1's): if player 2 has the keyboard, their binds are copied to player 1's
-        /// controls first, so the game's manager never writes back older ones.</item>
+        /// controls first, so the game's manager never writes back older ones;</item>
+        /// <item>when both players have a keyboard, player 2's binds have a file of their own.</item>
         /// </list>
         /// Player 2's controls never write anything once split-screen has ended (they're switched off as the level
         /// unloads, after the mod has let go of them): every change was saved when it was made, and theirs may be
@@ -143,10 +162,15 @@ namespace UltrakillSplitscreen
                 return !player2;
             }
             int slot = player2 ? PlayerContext.P2 : PlayerContext.P1;
-            if (slot == SplitInput.PadSlot)
+            if (SplitInput.UsesPad(slot))
             {
                 SavePlayer2Bindings(manager);
                 return slot == PlayerContext.P1;
+            }
+            if (slot == PlayerContext.P2 && SplitInput.BothKeyboards)
+            {
+                SaveBinds(manager, Player2KeyboardPath, manager.InputSource.Actions.KeyboardMouseScheme, "keyboard binds");
+                return false;
             }
             if (slot == PlayerContext.P2)
             {
@@ -172,32 +196,54 @@ namespace UltrakillSplitscreen
         /// <summary>The controller layout, from the mod's own file (the game only saves keyboard binds).</summary>
         public static void LoadPlayer2Bindings(InputManager manager)
         {
-            if (!File.Exists(Player2BindsPath))
+            LoadBinds(manager, Player2BindsPath, "controller layout");
+        }
+
+        public static void SavePlayer2Bindings(InputManager manager)
+        {
+            SaveBinds(manager, Player2BindsPath, manager.InputSource.Actions.GamepadScheme, "controller layout");
+        }
+
+        /// <summary>Player 2's own keyboard binds. The first time they start as a copy of player 1's.</summary>
+        public static void LoadPlayer2Keyboard(InputManager manager)
+        {
+            if (manager?.InputSource != null && File.Exists(Player2KeyboardPath))
+            {
+                // The file holds what differs from the game's defaults, so start from those.
+                JsonBindingMap.From(manager.defaultActions, manager.InputSource.Actions.KeyboardMouseScheme).ApplyTo(manager.InputSource.Actions.asset);
+                LoadBinds(manager, Player2KeyboardPath, "keyboard binds");
+            }
+        }
+
+        private static void LoadBinds(InputManager manager, string path, string what)
+        {
+            if (!File.Exists(path))
             {
                 return;
             }
             try
             {
-                JsonConvert.DeserializeObject<JsonBindingMap>(File.ReadAllText(Player2BindsPath)).ApplyTo(manager.InputSource.Actions.asset);
-                Plugin.Log.LogInfo("Loaded player 2's controller layout");
+                JsonConvert.DeserializeObject<JsonBindingMap>(File.ReadAllText(path)).ApplyTo(manager.InputSource.Actions.asset);
+                Plugin.Log.LogInfo($"Loaded player 2's {what}");
             }
             catch (Exception e)
             {
-                Plugin.Log.LogError($"Couldn't load {Player2BindsPath}, using the default controller layout: {e.Message}");
+                Plugin.Log.LogError($"Couldn't load {path}, using the default {what}: {e.Message}");
             }
         }
 
-        public static void SavePlayer2Bindings(InputManager manager)
+        /// <summary>Saves the binds that differ from the game's defaults, as the game does.</summary>
+        private static void SaveBinds(InputManager manager, string path, InputControlScheme scheme, string what)
         {
             try
             {
                 Directory.CreateDirectory(PlayerStore.Folder);
-                JsonBindingMap map = JsonBindingMap.From(manager.InputSource.Actions.asset, manager.defaultActions, manager.InputSource.Actions.GamepadScheme);
-                File.WriteAllText(Player2BindsPath, JsonConvert.SerializeObject(map, Formatting.Indented));
+                JsonBindingMap map = JsonBindingMap.From(manager.InputSource.Actions.asset, manager.defaultActions, scheme);
+                File.WriteAllText(path, JsonConvert.SerializeObject(map, Formatting.Indented));
             }
             catch (Exception e)
             {
-                Plugin.Log.LogError($"Couldn't save player 2's controller layout: {e.Message}");
+                Plugin.Log.LogError($"Couldn't save player 2's {what}: {e.Message}");
             }
         }
 

@@ -123,11 +123,11 @@ namespace UltrakillSplitscreen
                     Plugin.Log.LogInfo($"Options: coins target players {(ModConfig.PvpCoins.Value ? "on" : "off")}");
                     break;
                 case ControlsKey:
-                    ControlsSetting controls = number == 1 ? ControlsSetting.Player1Controller : ControlsSetting.Player1Keyboard;
+                    ControlsSetting controls = number == 2 ? ControlsSetting.BothKeyboards : number == 1 ? ControlsSetting.Player1Controller : ControlsSetting.Player1Keyboard;
                     if (ModConfig.Controls.Value != controls)
                     {
                         ModConfig.Controls.Value = controls;
-                        Plugin.Log.LogInfo($"Options: keyboard and mouse for player {SplitInput.KeyboardSlot + 1}, controller for player {SplitInput.PadSlot + 1}");
+                        Plugin.Log.LogInfo($"Options: keyboard and mouse for {(number == 2 ? "both players" : $"player {number + 1}")}");
                         SplitInput.ControlsChanged();
                     }
                     break;
